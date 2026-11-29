@@ -1,4 +1,6 @@
-/* Vitória Radar — análises reconstruídas das telas fornecidas. */
+
+/* Vitória Radar — análises reconstruídas das telas fornecidas.
+   Adição: gráficos bilaterais de terminais. */
 (() => {
   'use strict';
   const WHEEL = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
@@ -170,6 +172,130 @@
       }).join('');
     }
 
+    /* =====================================
+       NOVO: GRÁFICOS BILATERAIS DE TERMINAIS
+       ===================================== */
+
+    function renderTerminalGraph(h, side, target, stroke) {
+      const points = h.slice(-14).map(n => {
+        const row = neighbors(n);
+        return {
+          number:n,
+          neighbor:row[side],
+          terminal:row[side] % 10
+        };
+      });
+
+      if (!points.length) {
+        $(target).innerHTML = '<p class="empty">Aguardando histórico.</p>';
+        return;
+      }
+
+      const width = 350;
+      const height = 240;
+      const padX = 15;
+      const top = 22;
+      const bottom = 198;
+
+      const x = i => points.length === 1
+        ? width / 2
+        : padX + i * (width - padX * 2) / (points.length - 1);
+
+      const y = terminal => bottom - terminal * (bottom - top) / 9;
+
+      const grid = Array.from({length:10},(_,t) =>
+        '<line x1="5" x2="' + (width - 5) +
+        '" y1="' + y(t) +
+        '" y2="' + y(t) +
+        '" stroke="#55486c" stroke-width="1" opacity=".20"/>'
+      ).join('');
+
+      const line = points.map((p,i) =>
+        x(i) + ',' + y(p.terminal)
+      ).join(' ');
+
+      const dots = points.map((p,i) => {
+        const px = x(i);
+        const py = y(p.terminal);
+        const latest = i === points.length - 1;
+
+        return '<g>' +
+          '<title>Saiu: ' + p.number +
+          ' | Vizinho: ' + p.neighbor +
+          ' | Terminal: ' + p.terminal + '</title>' +
+
+          (latest
+            ? '<circle cx="' + px +
+              '" cy="' + py +
+              '" r="10" fill="' + stroke +
+              '" opacity=".18"/>'
+            : '') +
+
+          '<circle cx="' + px +
+          '" cy="' + py +
+          '" r="' + (latest ? 6 : 4.5) +
+          '" fill="' + stroke + '"/>' +
+
+          '<text x="' + px +
+          '" y="' + (py - 10) +
+          '" text-anchor="middle" fill="#ffffff" font-size="17" font-weight="700">' +
+          p.terminal + '</text>' +
+
+          '<text x="' + px +
+          '" y="224" text-anchor="middle" fill="#a49bb9" font-size="12">' +
+          p.number + '</text>' +
+
+          '</g>';
+      }).join('');
+
+      const latest = points[points.length - 1];
+
+      $(target).innerHTML =
+        '<svg class="terminal-svg" viewBox="0 0 ' +
+        width + ' ' + height +
+        '" role="img" aria-label="Evolução cronológica dos terminais">' +
+
+        grid +
+
+        '<polyline points="' + line +
+        '" fill="none" stroke="' + stroke +
+        '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+
+        dots +
+
+        '</svg>' +
+
+        '<div class="terminal-sequence">' +
+        points.map(p => p.terminal).join(' · ') +
+        '</div>' +
+
+        '<div class="terminal-latest">' +
+        '<small>Último terminal</small>' +
+        '<strong style="color:' + stroke + '">' +
+        latest.terminal + '</strong>' +
+        '<small>Saiu ' + latest.number +
+        ' · Vizinho ' + latest.neighbor + '</small>' +
+        '</div>';
+    }
+
+    function renderTerminalGraphs(h) {
+      renderTerminalGraph(
+        h,
+        'left',
+        'terminal-graph-left',
+        '#ffb274'
+      );
+
+      renderTerminalGraph(
+        h,
+        'right',
+        'terminal-graph-right',
+        '#6ccee4'
+      );
+    }
+
+    /* FIM DA ADIÇÃO DOS GRÁFICOS */
+
     function renderTimeline(data) {
       const {rows,left,right} = data;
       $('left-current').textContent = trend(left.current);
@@ -229,6 +355,10 @@
       $('isolated-caption').textContent = data.isolated.samples + (data.isolated.samples === 1 ? ' resultado conhecido depois de ' : ' resultados conhecidos depois de ') + (trigger ?? '—');
       $('isolated').innerHTML = bars(data.isolated.ranking.slice(0,16),true);
       $('isolated-empty').textContent = !data.isolated.samples ? 'O último gatilho ainda pode estar aguardando o resultado seguinte.' : '';
+
+      /* Atualização dos novos gráficos */
+      renderTerminalGraphs(h);
+
       renderTimeline(data.timeline);
       $('undo').disabled = !state.manual.length;
       buttons.forEach(button => { button.disabled = false; });
@@ -332,6 +462,127 @@ header p{margin:3px 0 0;font-size:12px}.button,button,select,input{border:1px so
 .layout{display:grid;grid-template-columns:minmax(260px,.95fr) minmax(350px,1.4fr) minmax(280px,1fr);gap:15px;align-items:start}.column{display:grid;gap:15px;min-width:0}.panel{background:#181227;border:1px solid #30263f;border-radius:12px;padding:16px;min-width:0}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.panel-head small{white-space:nowrap}textarea{display:block;width:100%;border:1px solid #3f3356;border-radius:7px;background:#100c1c;color:#eeeafa;padding:10px;resize:vertical;min-height:72px}.actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:10px}.actions select{min-width:0;flex:1}#status{min-height:20px;margin:8px 0 0;color:#d5b9ff;font-size:12px}.numbers{display:flex;gap:5px;flex-wrap:wrap;min-height:32px}.ball{display:inline-flex;align-items:center;justify-content:center;width:29px;height:29px;flex:none;border-radius:50%;font-size:12px;font-weight:650;border:1px solid #6a5c80}.ball.red,.keys .red{background:#be2044;border-color:#d34665}.ball.black,.keys .black{background:#211b32;border-color:#665c7b}.ball.zero,.keys .zero{background:#007d62;border-color:#22ac8c}.keys{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:14px 0 0}.keys button{padding:3px;min-height:37px;font-weight:650}.bar-row{display:grid;grid-template-columns:100px minmax(0,1fr) 42px;gap:9px;align-items:center;min-height:31px;font-size:11px}.bar-row b{text-align:right;font-weight:500;color:#c8bfd8}.bar-track{height:7px;background:#261c3a;border-radius:2px;overflow:hidden}.bar-track i{display:block;height:100%;background:#9165ff}.bar-row:has(.ball){grid-template-columns:31px minmax(0,1fr) 28px;min-height:33px}.bar-row:has(.ball) .ball{width:25px;height:25px;font-size:11px}.table-wrap{max-height:360px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:center;font-size:10px}thead{position:sticky;top:0;background:#181227;color:#a79bbd}th{font-size:9px;text-transform:uppercase;letter-spacing:.3px}th,td{padding:7px 3px;border-bottom:1px solid #2b223a}td .ball{width:24px;height:24px;font-size:11px}td:last-child{color:#b9a2ec}.stat-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.stat-row>div{padding:13px 8px;text-align:center;background:#20192f;border-radius:8px}.stat-row strong{display:block;font-size:24px;margin:5px 0;color:#fff}.stat-row small{display:block}.stat-row .ball{width:37px;height:37px;font-size:17px}#trigger-mode{font-size:10px;letter-spacing:.7px;text-transform:uppercase}.dominance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dominance>div{background:#20192f;padding:11px;border-radius:7px;min-width:0}.dominance small,.dominance b,.dominance span{display:block}.dominance b{font-size:12px;font-weight:550;margin:5px 0;overflow-wrap:anywhere}.dominance span{color:#b095ff;font-size:18px;font-weight:650}.sequence-row{display:grid;grid-template-columns:1fr 20px 1fr 20px 1fr;align-items:center;justify-items:center;padding:9px 0;border-bottom:1px solid #2d243e}.sequence-row>span:not(.ball){color:#6e5c8a}.group-label{font-size:20px;color:#c7b4ff;font-weight:600;margin:10px 0}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.tag{display:inline-block;padding:4px 7px;border-radius:5px;background:#291e3d;color:#c5afe7;font-size:11px}.trend-cards{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:15px}.trend-cards>div{text-align:center;background:#20192f;padding:9px;border-radius:7px}.trend-cards b{display:block;color:#bdabeb;font-size:13px;margin:6px 0}.trend-cards small{display:block;font-size:10px}.neighbor-grid{display:grid;grid-template-columns:37px repeat(5,minmax(0,1fr)) 37px;grid-auto-rows:41px;position:relative;align-items:center;text-align:center}.neighbor-grid>.empty{grid-column:1/-1}.head-left{grid-column:2/4}.head-center{grid-column:4}.head-right{grid-column:5/7}.neighbor-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-column:2/7;align-items:center;justify-items:center;height:41px}.neighbor-row.newest{background:#2b1f42;outline:1px solid #523c76}.sign{font-size:15px;font-weight:700}.up{color:#6ccee4}.down{color:#ffb274}.run{height:100%;display:flex;align-items:center;font-size:10px;z-index:1}.run.left{grid-column:1;border-right:2px solid currentColor;justify-content:flex-start}.run.right{grid-column:7;border-left:2px solid currentColor;justify-content:flex-end}.run b{background:#211a30;padding:2px}.empty{color:#9c90b0;font-size:12px;line-height:1.6;padding:9px 0}.trigger-input{width:75px}.note{font-size:11px;color:#9f92b5;line-height:1.6}details{margin-top:12px}summary{cursor:pointer;color:#ad9cc6;font-size:11px}#regions{font:12px/1.6 monospace;min-height:190px;margin-top:10px}#window{padding:4px;min-height:30px;max-width:100px}#isolated-empty{font-size:11px;color:#a398b4}
 @media(max-width:1120px){.layout{grid-template-columns:minmax(250px,1fr) minmax(350px,1.4fr)}.right-column{grid-column:1/-1;grid-template-columns:1fr 1fr}}
 @media(max-width:700px){main{padding:10px}header{align-items:flex-start}h1{font-size:22px}.layout{display:flex;flex-direction:column}.column{width:100%}.center-column{order:0}.right-column{order:1;display:grid;grid-template-columns:1fr}.left-column{order:2}.keys{grid-template-columns:repeat(7,minmax(0,1fr))}.panel{padding:13px}.table-wrap{max-height:300px}.stat-row strong{font-size:21px}header p{max-width:235px}.actions button{min-height:44px}.bar-row{grid-template-columns:95px minmax(0,1fr) 40px}}
+
+/* =====================================
+   NOVO: ESTILO DOS GRÁFICOS BILATERAIS
+   ===================================== */
+
+.terminal-panel{
+  margin:12px 0 18px;
+  padding:9px;
+  background:#130f21;
+  border:1px solid #39304e;
+  border-radius:10px;
+}
+
+.terminal-panel-title{
+  text-align:center;
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:1px;
+  color:#d3c6ed;
+  margin:3px 0 10px;
+}
+
+.terminal-direction{
+  text-align:center;
+  display:block;
+  margin:0 0 10px;
+  font-size:10px;
+}
+
+.terminal-charts{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:7px;
+}
+
+.terminal-card{
+  background:#20192f;
+  border:1px solid #39304e;
+  border-radius:9px;
+  padding:7px 4px;
+  min-width:0;
+  overflow:hidden;
+}
+
+.terminal-card h3{
+  font-size:10px;
+  font-weight:700;
+  letter-spacing:.5px;
+  margin:5px 0 8px;
+  text-align:center;
+}
+
+.terminal-card.left-chart h3{
+  color:#ffb274;
+}
+
+.terminal-card.right-chart h3{
+  color:#6ccee4;
+}
+
+.terminal-svg{
+  display:block;
+  width:100%;
+  height:auto;
+  min-height:115px;
+  overflow:visible;
+}
+
+.terminal-sequence{
+  color:#eeeafa;
+  font-size:10px;
+  line-height:1.8;
+  font-weight:600;
+  text-align:center;
+  overflow-wrap:anywhere;
+  padding:5px 2px;
+  border-top:1px solid #39304e;
+}
+
+.terminal-latest{
+  text-align:center;
+  padding:6px 2px;
+}
+
+.terminal-latest small{
+  display:block;
+  font-size:9px;
+}
+
+.terminal-latest strong{
+  display:block;
+  font-size:26px;
+  line-height:1.3;
+  font-weight:750;
+}
+
+.terminal-note{
+  text-align:center;
+  font-size:9px;
+  color:#a49bb9;
+  margin:8px 0 0;
+}
+
+@media(max-width:700px){
+  .terminal-panel{
+    padding:5px;
+  }
+  .terminal-charts{
+    gap:5px;
+  }
+  .terminal-card{
+    padding:5px 2px;
+  }
+  .terminal-card h3{
+    font-size:10px;
+  }
+  .terminal-svg{
+    min-height:125px;
+  }
+}
+
 </style>
 <main>
 <header><div><h1>Vitória <span>Radar</span></h1><p class="muted">Catalogação · vizinhos · sequências</p></div><button id="close" type="button">Fechar</button></header>
@@ -348,7 +599,71 @@ header p{margin:3px 0 0;font-size:12px}.button,button,select,input{border:1px so
 <section class="panel"><div class="panel-head"><h2>Grupos / sequência</h2><small id="sequence-caption"></small></div><div id="group-label" class="group-label">—</div><div id="group-ranking" class="tags"></div><div id="sequence"></div><p class="note">F1 · 1–9 | F2 · 10–19 | F3 · 20–29 | F4 · 30–36<br>V · vermelho | P · preto | Z · zero. Regra inferida dos exemplos visíveis.</p></section>
 </div>
 <div class="column right-column">
-<section class="panel"><div class="panel-head"><h2>Timeline de vizinhos</h2><small>15 últimos</small></div><div class="trend-cards"><div><small>Vizinho esquerdo</small><b id="left-current"></b><small id="left-max"></small></div><div><small>Vizinho direito</small><b id="right-current"></b><small id="right-max"></small></div></div><div id="neighbors" class="neighbor-grid"></div><details><summary>Como as setas são calculadas</summary><p class="note">Cada seta compara o valor numérico do vizinho atual com o vizinho do giro anterior. ↑ aumentou, ↓ diminuiu, = repetiu. As marcações agrupam duas ou mais comparações consecutivas.</p></details></section>
+
+<section class="panel">
+
+<div class="panel-head">
+<h2>Timeline de vizinhos</h2>
+<small>15 últimos</small>
+</div>
+
+<!-- NOVO QUADRO BILATERAL -->
+
+<div class="terminal-panel">
+
+<div class="terminal-panel-title">
+GEOMETRIA DOS TERMINAIS
+</div>
+
+<small class="terminal-direction">
+Últimos 14 giros · Antigo → Recente
+</small>
+
+<div class="terminal-charts">
+
+<div class="terminal-card left-chart">
+<h3>LADO ESQUERDO</h3>
+<div id="terminal-graph-left"></div>
+</div>
+
+<div class="terminal-card right-chart">
+<h3>LADO DIREITO</h3>
+<div id="terminal-graph-right"></div>
+</div>
+
+</div>
+
+<p class="terminal-note">
+Pontos: terminais dos vizinhos.<br>
+Números inferiores: resultados sorteados.
+</p>
+
+</div>
+
+<!-- FIM DO NOVO QUADRO -->
+
+<div class="trend-cards">
+<div>
+<small>Vizinho esquerdo</small>
+<b id="left-current"></b>
+<small id="left-max"></small>
+</div>
+<div>
+<small>Vizinho direito</small>
+<b id="right-current"></b>
+<small id="right-max"></small>
+</div>
+</div>
+
+<div id="neighbors" class="neighbor-grid"></div>
+
+<details>
+<summary>Como as setas são calculadas</summary>
+<p class="note">Cada seta compara o valor numérico do vizinho atual com o vizinho do giro anterior. ↑ aumentou, ↓ diminuiu, = repetiu. As marcações agrupam duas ou mais comparações consecutivas.</p>
+</details>
+
+</section>
+
 <section class="panel"><div class="panel-head"><h2>Análise isolada</h2><small>16 mais frequentes</small></div><div class="actions"><input id="trigger" class="trigger-input" type="number" min="0" max="36" placeholder="0–36" aria-label="Número gatilho"><button id="fix" type="button" aria-pressed="false">Fixar</button><button id="auto" type="button" aria-pressed="true">Auto</button></div><p><small id="isolated-caption"></small></p><div id="isolated"></div><p id="isolated-empty"></p><details><summary>O que este ranking conta</summary><p class="note">Ocorrências do número imediatamente depois do gatilho no histórico conhecido. Uma ocorrência sem resultado seguinte fica fora da contagem.</p></details></section>
 </div>
 </div>
