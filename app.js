@@ -1,588 +1,505 @@
 
 javascript:(()=>{
-const ID="vitoria-confluencia-v31";
-["vitoria-confluencia-v1","vitoria-confluencia-v2","vitoria-confluencia-v3",ID].forEach(id=>{
-const el=document.getElementById(id);
-if(el)el.remove();
-});
+const ID="vitoriaAlternancia14";
+if(document.getElementById(ID)){
+document.getElementById(ID).remove();
+return;
+}
 
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
-const RED=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
-const POS=Object.fromEntries(W.map((n,i)=>[n,i]));
-const KEY="vitoria-confluencia-v31-data";
-const cache=new Map();
 
-let history=[];
-let logs=[];
-let cycle=null;
+let H=[];
+let newest=true;
 
-function valid(n){
-return Number.isInteger(n)&&n>=0&&n<=36;
+function neighbors(n){
+let i=W.indexOf(n);
+return [W[(i+36)%37],n,W[(i+1)%37]];
 }
 
-try{
-const data=JSON.parse(
-localStorage.getItem(KEY)||
-localStorage.getItem("vitoria-confluencia-v3-data")||
-localStorage.getItem("vitoria-confluencia-v2-data")||
-localStorage.getItem("vitoria-confluencia-v1-data")||
-"{}"
-);
-history=Array.isArray(data.history)?data.history.filter(valid):[];
-}catch(e){}
-
-function save(){
-try{
-localStorage.setItem(KEY,JSON.stringify({history,logs,cycle}));
-}catch(e){}
+function terminals(n){
+return [...new Set(neighbors(n).map(x=>x%10))];
 }
 
-function around(n,r){
-const p=POS[n];
-return Array.from({length:r*2+1},(_,i)=>W[(p+i-r+37)%37]);
-}
-
-function terminal(n){
-return Math.abs(n)%10;
-}
-
-function color(n){
-return n===0?"#15803d":RED.has(n)?"#b91c1c":"#151b26";
-}
-
-function analyze(n){
-
-if(cache.has(n))return cache.get(n);
-
-const E=W[(POS[n]+36)%37];
-const C=n;
-const D=W[(POS[n]+1)%37];
-
-const operations=[
-E+C,
-D*C,
-E+D-C,
-Math.abs(D-C)
-];
-
-const terminals=operations.map(terminal);
-
-const exact=new Set(
-operations.map(Math.abs).filter(valid)
-);
-
-const main=new Set(
-W.filter(x=>terminals.includes(x%10))
-);
-
-const score=Array(37).fill(0);
-
-for(const t of terminals){
-const covered=new Set();
-
-for(const x of W){
-if(x%10===t){
-around(x,1).forEach(v=>covered.add(v));
-}
-}
-
-covered.forEach(x=>score[x]++);
-}
-
-const candidates=W.map((center,index)=>{
-const numbers=around(center,2);
-
-const exactCount=numbers.filter(x=>exact.has(x)).length;
-
-const mainCount=numbers.filter(x=>main.has(x)).length;
-
-const sum=numbers.reduce((s,x)=>s+score[x],0);
-
-const strong=numbers.filter(x=>score[x]>=2).length;
-
-return {
-center,
-index,
-numbers,
-exactCount,
-mainCount,
-sum,
-strong,
-weight:exactCount*1000000+
-mainCount*10000+
-sum*100+
-strong*10+
-score[center]
-};
+function coverage(t){
+let s=new Set();
+W.filter(n=>n%10===t).forEach(n=>{
+neighbors(n).forEach(x=>s.add(x));
 });
-
-let best=null;
-let bestWeight=-Infinity;
-
-for(let first=0;first<37;first++){
-
-const limit=first+32;
-const memo=new Map();
-
-function solve(pos,left){
-
-if(left===0)return {weight:0,regions:[]};
-
-if(pos+5*(left-1)>limit)return null;
-
-const key=pos+":"+left;
-
-if(memo.has(key))return memo.get(key);
-
-const skip=solve(pos+1,left);
-
-const tail=solve(pos+5,left-1);
-
-let take=null;
-
-if(tail){
-const r=candidates[pos%37];
-
-take={
-weight:r.weight+tail.weight,
-regions:[r,...tail.regions]
-};
+return [...s].sort((a,b)=>a-b);
 }
 
-const result=!skip?take:
-!take?skip:
-take.weight>=skip.weight?take:skip;
+function formations(block){
+let out=[];
+for(let step=1;step<=3;step++){
+for(let i=0;i+2*step<block.length;i++){
 
-memo.set(key,result);
+let j=i+step;
+let k=i+2*step;
+let end=i+3*step;
 
-return result;
-}
+let A=terminals(block[i]).filter(t=>
+terminals(block[k]).includes(t));
 
-const tail=solve(first+5,4);
+let B=terminals(block[j]);
 
-if(!tail)continue;
+for(let a of A){
+for(let b of B){
+if(a===b)continue;
 
-const weight=candidates[first].weight+tail.weight;
+let target=end<block.length?
+block[end]:null;
 
-if(weight>bestWeight){
-bestWeight=weight;
-best=[candidates[first],...tail.regions];
-}
+let direct=target!==null&&target%10===b;
 
-}
+let green=target!==null&&
+terminals(target).includes(b);
 
-const regions=(best||[]).sort((a,b)=>
-b.exactCount-a.exactCount||
-b.mainCount-a.mainCount||
-b.sum-a.sum||
-a.index-b.index
-);
-
-const coverage=[...new Set(regions.flatMap(r=>r.numbers))];
-
-const result={
-trigger:n,
-operations,
-terminals,
-regions,
-coverage,
-score
-};
-
-cache.set(n,result);
-
-return result;
-}
-
-function openCycle(){
-
-if(!history.length)return null;
-
-const a=analyze(history[history.length-1]);
-
-return {
-trigger:a.trigger,
-regions:a.regions,
-coverage:a.coverage,
-stage:0,
-results:[]
-};
-}
-
-function process(n){
-
-if(!valid(n))return;
-
-if(!cycle&&history.length){
-cycle=openCycle();
-}
-
-history.push(n);
-
-if(cycle){
-
-cycle.results.push(n);
-
-if(cycle.coverage.includes(n)){
-
-logs.push({
-...cycle,
-status:cycle.stage===0?"GREEN":"GREEN G1"
+out.push({
+step,a,b,
+positions:[i,j,k,end],
+numbers:[block[i],block[j],block[k]],
+target,direct,
+status:target===null?
+"PENDENTE":green?"GREEN":"LOSS",
+strength:
+Number(block[i]%10===a)+
+Number(block[j]%10===b)+
+Number(block[k]%10===a)
 });
-
-cycle=null;
-
-}else if(cycle.stage===0){
-
-cycle.stage=1;
-
-}else{
-
-logs.push({...cycle,status:"LOSS"});
-cycle=null;
-
+}
+}
+}
+}
+return out;
 }
 
+function historical(block){
+let all=formations(block);
+let greens=all.filter(x=>x.status==="GREEN");
+
+greens.sort((a,b)=>
+Number(b.direct)-Number(a.direct)||
+b.strength-a.strength||
+a.step-b.step||
+a.positions[3]-b.positions[3]);
+
+return greens[0]||null;
 }
 
-if(!cycle)cycle=openCycle();
+function chronological(block){
+let all=formations(block);
 
+all.sort((a,b)=>
+a.positions[2]-b.positions[2]||
+b.strength-a.strength||
+a.step-b.step||
+a.b-b.b||
+a.a-b.a);
+
+return all[0]||null;
 }
 
-function rebuild(source){
+let panel=document.createElement("div");
+panel.id=ID;
 
-history=[];
-logs=[];
-cycle=null;
+panel.style.cssText=`
+position:fixed;inset:0;z-index:2147483647;
+background:#080e19;color:#fff;
+font:14px Arial,sans-serif;
+overflow:auto;padding:14px;
+box-sizing:border-box;
+`;
 
-for(const n of source){
-process(n);
-}
-
-save();
-}
-
-function add(n){
-
-if(!valid(n))return;
-
-process(n);
-save();
-render();
-
-}
-
-const host=document.createElement("div");
-host.id=ID;
-document.body.appendChild(host);
-
-const root=host.attachShadow({mode:"open"});
-
-root.innerHTML=`
+panel.innerHTML=`
 <style>
-*{box-sizing:border-box}
-
-.panel{
-position:fixed;
-inset:8px;
-max-width:600px;
-margin:auto;
-z-index:2147483647;
-background:#0b1120;
-color:#f1f5f9;
-border:1px solid #334155;
-border-radius:15px;
-padding:12px;
-overflow:auto;
-font:14px Arial,sans-serif
+#${ID} *{box-sizing:border-box}
+#${ID} button{
+background:#25344a;color:white;
+border:1px solid #41516a;
+border-radius:8px;padding:10px;
+cursor:pointer;font-weight:bold;
 }
-
-.header{
-display:flex;
-justify-content:space-between;
-align-items:center;
-margin-bottom:12px
+#${ID} textarea,#${ID} input{
+background:#111b2b;color:white;
+border:1px solid #41516a;
+border-radius:8px;padding:10px;
 }
-
-h2{font-size:18px;margin:0}
-
-button,textarea,select{
-font:inherit;
-color:white;
-background:#202c40;
-border:1px solid #475569;
-border-radius:7px;
-padding:9px
+#${ID} .line{
+background:#111b2b;
+border:1px solid #28374d;
+border-radius:12px;
+padding:12px;margin:10px 0;
 }
-
-button{cursor:pointer}
-
-.row{
-display:flex;
-align-items:center;
-justify-content:center;
-gap:5px;
-flex-wrap:wrap
-}
-
-.ball{
-display:inline-flex;
-align-items:center;
-justify-content:center;
-width:36px;
-height:36px;
-border-radius:6px;
-font-weight:bold;
-font-size:16px;
-color:white;
-border:1px solid #ffffff22
-}
-
-.center{
-outline:2px solid #facc15;
-outline-offset:1px
-}
-
-.region{
-display:flex;
-align-items:center;
-justify-content:center;
-gap:8px;
-margin:10px 0
-}
-
-.regionLabel{
-width:22px;
-color:#94a3b8;
-font-weight:bold
-}
-
-.grid{
+#${ID} .cells{
 display:grid;
-grid-template-columns:repeat(7,1fr);
-gap:5px;
-margin-top:12px
+grid-template-columns:repeat(14,minmax(0,1fr));
+gap:3px;margin:12px 0;
 }
-
-.key{
-min-height:43px;
-font-weight:bold;
-font-size:16px;
-padding:5px
+#${ID} .cell{
+min-height:42px;
+display:flex;align-items:center;
+justify-content:center;
+flex-direction:column;
+background:#25344a;
+border-radius:5px;
+font-size:13px;font-weight:bold;
 }
-
-.status{
-text-align:center;
-font-size:16px;
-font-weight:bold;
-padding:10px;
-border-radius:8px;
-background:#172033;
-margin:10px 0
+#${ID} .small{
+font-size:10px;color:#b5c5d8;
 }
-
-.green{color:#4ade80}
-.yellow{color:#facc15}
-.red{color:#fb7185}
-
-.small{
-font-size:12px;
-color:#94a3b8;
-text-align:center
-}
-
-details{margin-top:12px}
-
-summary{
-cursor:pointer;
-color:#94a3b8;
-font-size:12px
-}
-
-textarea{
-width:100%;
-min-height:65px;
-margin-top:8px
-}
-
-.primary{background:#0369a1}
+#${ID} .green{color:#4ade80}
+#${ID} .red{color:#fb7185}
+#${ID} .yellow{color:#facc15}
 </style>
 
-<div class="panel">
-
-<div class="header">
-<h2>VITÓRIA V3.1</h2>
-<button id="close">✕</button>
+<div style="display:flex;justify-content:space-between;align-items:center">
+<h2 style="color:#4ade80">
+VITÓRIA ALTERNÂNCIA 14
+</h2>
+<button id="vaClose">X</button>
 </div>
 
-<div id="output"></div>
-
-<div class="grid" id="keyboard"></div>
-
-<div class="row" style="margin-top:12px">
-<button id="undo">Apagar último</button>
-<button id="copy">Copiar histórico</button>
+<div style="color:#94a3b8;margin-bottom:10px">
+TERMINAIS • VIZINHOS • BLOCOS DE 14
 </div>
 
-<details>
-<summary>Importar histórico</summary>
+<textarea id="vaHistory"
+style="width:100%;height:100px"
+placeholder="Cole o histórico completo aqui"></textarea>
 
-<textarea id="import" placeholder="Cole os números"></textarea>
-
-<div class="row">
-
-<select id="order">
-<option value="newest">Mais recente primeiro</option>
-<option value="oldest">Mais antigo primeiro</option>
-</select>
-
-<button id="load" class="primary">Importar</button>
-
-</div>
-</details>
-
-<div class="small" style="margin-top:12px">
-Simulação virtual
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
+<button id="vaOrder">
+MAIS RECENTE PRIMEIRO
+</button>
+<button id="vaImport">IMPORTAR</button>
+<button id="vaReverse">INVERTER</button>
+<button id="vaCopy">COPIAR</button>
 </div>
 
-</div>`;
+<div style="display:flex;gap:6px;margin:12px 0">
+<input id="vaNumber" type="number"
+min="0" max="36"
+placeholder="0–36"
+style="width:90px">
+<button id="vaAdd">INSERIR</button>
+<button id="vaUndo">APAGAR ÚLTIMO</button>
+</div>
 
-const $=s=>root.querySelector(s);
+<div style="display:flex;gap:8px">
+<button id="vaHistorical">
+BUSCA HISTÓRICA
+</button>
+<button id="vaLive">
+ACOMPANHAMENTO
+</button>
+</div>
 
-function ball(n,center=false){
+<div id="vaSummary"
+style="margin:15px 0"></div>
 
-return `<span class="ball ${center?"center":""}" style="background:${color(n)}">${n}</span>`;
+<div id="vaCurrent"></div>
+<div id="vaLines"></div>
+`;
 
+document.body.appendChild(panel);
+
+const $=id=>panel.querySelector("#"+id);
+
+let mode="historical";
+
+function parse(text){
+return (text.match(/\d+/g)||[])
+.map(Number)
+.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
 }
 
 function render(){
 
+let blocks=[];
+for(let i=0;i<H.length;i+=14){
+blocks.push(H.slice(i,i+14));
+}
+
+let G=0,L=0,P=0,N=0;
 let html="";
 
-if(history.length){
+blocks.forEach((block,index)=>{
 
-html+=`
-<div class="row">
-${history.slice(-7).reverse().map(n=>ball(n)).join("")}
-</div>`;
+let selected=mode==="historical"?
+historical(block):
+chronological(block);
 
+let status=selected?
+selected.status:"SEM FECHAMENTO";
+
+if(status==="GREEN")G++;
+else if(status==="LOSS")L++;
+else if(status==="PENDENTE")P++;
+else N++;
+
+let color=status==="GREEN"?
+"#4ade80":status==="LOSS"?
+"#fb7185":"#facc15";
+
+let cells="";
+
+for(let i=0;i<14;i++){
+
+let n=block[i];
+let bg="#25344a";
+let label="";
+
+if(selected){
+let p=selected.positions.indexOf(i);
+
+if(p===0||p===2){
+bg="#1d4ed8";
+label="T"+selected.a;
 }
 
-if(cycle){
+if(p===1){
+bg="#a16207";
+label="T"+selected.b;
+}
 
-html+=`
-<div class="status ${cycle.stage?"yellow":"green"}">
-${cycle.stage?"GALE 1":"ENTRADA VIRTUAL"}
+if(p===3){
+bg=selected.status==="GREEN"?
+"#15803d":
+selected.status==="LOSS"?
+"#b91c1c":"#a16207";
+
+label="T"+selected.b;
+}
+}
+
+cells+=`
+<div class="cell"
+style="background:${bg};
+opacity:${n===undefined?0.35:1}">
+${n===undefined?"–":n}
+<span class="small">${label}</span>
+</div>`;
+}
+
+let details="";
+
+if(selected){
+details=`
+<div style="margin-top:8px">
+ALTERNÂNCIA:
+<b style="color:#60a5fa">
+T${selected.a}
+</b> →
+<b style="color:#facc15">
+T${selected.b}
+</b> →
+<b style="color:#60a5fa">
+T${selected.a}
+</b> →
+<b style="color:#4ade80">
+T${selected.b}
+</b>
 </div>
 
-<div class="small">
-Gatilho: ${cycle.trigger} • ${cycle.coverage.length} números
+<div style="margin-top:8px">
+FORMAÇÃO:
+${selected.numbers.join(" → ")}
 </div>
 
-${cycle.regions.map((r,i)=>`
-<div class="region">
-<span class="regionLabel">${i+1}ª</span>
-${r.numbers.map(n=>ball(n,n===r.center)).join("")}
+<div style="margin-top:8px">
+INTERVALO:
+<b>${selected.step} EM ${selected.step}</b>
 </div>
-`).join("")}`;
 
-}else{
+<div style="margin-top:8px">
+TERMINAL INDICADO:
+<b style="color:#4ade80;font-size:22px">
+${selected.b}
+</b>
+</div>
 
-html+=`
-<div class="status">
-Insira o primeiro número
-</div>`;
+<div style="margin-top:8px">
+CASA DO FECHAMENTO:
+${selected.positions[3]+1}
+</div>
 
+<div style="margin-top:8px">
+SAIU:
+<b>${selected.target===null?
+"AGUARDANDO":selected.target}</b>
+</div>
+
+<div style="margin-top:8px">
+${selected.status==="GREEN"?
+selected.direct?
+"GREEN SECO":"GREEN VIZINHO":
+selected.status}
+</div>
+
+<div style="margin-top:8px;color:#94a3b8">
+COBERTURA:
+${coverage(selected.b).join(" ")}
+</div>
+`;
 }
 
-const last=logs[logs.length-1];
-
-if(last){
-
-html+=`
-<div class="small">
-Último ciclo:
-<span class="${last.status==="LOSS"?"red":last.status==="GREEN G1"?"yellow":"green"}">
-${last.status}
-</span>
-</div>`;
-
-}
-
-$("#output").innerHTML=html;
-
-}
-
-$("#keyboard").innerHTML=
-Array.from({length:37},(_,n)=>`
-<button class="key" data-n="${n}" style="background:${color(n)}">
-${n}
-</button>
-`).join("");
-
-$("#keyboard").addEventListener("click",e=>{
-
-const b=e.target.closest("[data-n]");
-
-if(b)add(Number(b.dataset.n));
+html=`
+<div class="line">
+<div style="display:flex;
+justify-content:space-between">
+<b>LINHA ${index+1} — ${block.length}/14</b>
+<b style="color:${color}">${status}</b>
+</div>
+<div class="cells">${cells}</div>
+${details}
+</div>`+html;
 
 });
 
-$("#close").onclick=()=>host.remove();
+let total=G+L;
 
-$("#undo").onclick=()=>{
+$("vaSummary").innerHTML=`
+<div class="line">
+<b>${mode==="historical"?
+"BUSCA RETROSPECTIVA":
+"ACOMPANHAMENTO CRONOLÓGICO"}</b>
 
-rebuild(history.slice(0,-1));
+<div style="display:grid;
+grid-template-columns:repeat(3,1fr);
+gap:10px;margin:15px 0">
 
-render();
+<div>
+<span class="small">GREEN</span>
+<h2 class="green">${G}</h2>
+</div>
 
+<div>
+<span class="small">LOSS</span>
+<h2 class="red">${L}</h2>
+</div>
+
+<div>
+<span class="small">PENDENTES</span>
+<h2 class="yellow">${P}</h2>
+</div>
+</div>
+
+TOTAL DE NÚMEROS: ${H.length}<br>
+TOTAL DE LINHAS: ${blocks.length}<br>
+LINHAS SEM FECHAMENTO: ${N}<br>
+
+${mode==="live"?
+"ASSERTIVIDADE: "+
+(total?(G/total*100).toFixed(2):"0")+"%":
+"Linhas com GREEN encontrado: "+
+G+"/"+blocks.length}
+
+<div style="color:#94a3b8;margin-top:10px">
+${mode==="historical"?
+"Busca retrospectiva: seleciona formações que já fecharam. Não representa previsão.":
+"Primeira formação escolhida antes do resultado, sem substituição posterior."}
+</div>
+</div>`;
+
+$("vaLines").innerHTML=html;
+
+let last=blocks[blocks.length-1];
+
+if(last){
+let signal=chronological(last);
+
+$("vaCurrent").innerHTML=`
+<div class="line">
+<b style="color:#60a5fa">
+LINHA ATUAL — ${last.length}/14
+</b>
+
+<div style="margin-top:10px">
+${last.join(" → ")}
+</div>
+
+${signal&&signal.status==="PENDENTE"&&
+signal.positions[3]<14?
+`<h2 style="color:#facc15">
+TERMINAL ${signal.b}
+</h2>
+AGUARDAR CASA ${signal.positions[3]+1}
+<br>INTERVALO ${signal.step}
+<br>COBERTURA: ${coverage(signal.b).join(" ")}`:
+`<div style="margin-top:10px">
+${signal&&signal.status!=="PENDENTE"?
+"CICLO ENCERRADO":
+"AGUARDANDO FORMAÇÃO VÁLIDA"}
+</div>`}
+</div>`;
+}else{
+$("vaCurrent").innerHTML="";
+}
+}
+
+$("vaClose").onclick=()=>panel.remove();
+
+$("vaOrder").onclick=()=>{
+newest=!newest;
+$("vaOrder").textContent=newest?
+"MAIS RECENTE PRIMEIRO":
+"MAIS ANTIGO PRIMEIRO";
 };
 
-$("#load").onclick=()=>{
-
-const nums=($("#import").value.match(/-?\d+/g)||[])
-.map(Number).filter(valid);
-
-if(!nums.length)return;
-
-rebuild($("#order").value==="newest"?nums.reverse():nums);
-
-$("#import").value="";
-
+$("vaImport").onclick=()=>{
+H=parse($("vaHistory").value);
+if(newest)H.reverse();
 render();
-
 };
 
-$("#copy").onclick=async()=>{
+$("vaReverse").onclick=()=>{
+H.reverse();
+render();
+};
 
-const text=history.slice().reverse().join(" ");
+$("vaCopy").onclick=()=>{
+let text=H.slice().reverse().join(" ");
+$("vaHistory").value=text;
+$("vaHistory").select();
 
-try{
-
-await navigator.clipboard.writeText(text);
-
-}catch(e){
-
-const t=document.createElement("textarea");
-t.value=text;
-root.appendChild(t);
-t.select();
+if(navigator.clipboard){
+navigator.clipboard.writeText(text)
+.catch(()=>document.execCommand("copy"));
+}else{
 document.execCommand("copy");
-t.remove();
-
 }
-
 };
 
-try{
+$("vaAdd").onclick=()=>{
+let raw=$("vaNumber").value;
+let n=Number(raw);
 
-rebuild([...history]);
+if(raw===""||!Number.isInteger(n)||
+n<0||n>36)return;
+
+H.push(n);
+$("vaNumber").value="";
 render();
+};
 
-}catch(e){
+$("vaNumber").onkeydown=e=>{
+if(e.key==="Enter")$("vaAdd").click();
+};
 
-$("#output").textContent="Erro: "+e.message;
+$("vaUndo").onclick=()=>{
+H.pop();
+render();
+};
 
-}
+$("vaHistorical").onclick=()=>{
+mode="historical";
+render();
+};
 
+$("vaLive").onclick=()=>{
+mode="live";
+render();
+};
+
+render();
 })();
