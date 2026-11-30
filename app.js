@@ -1,6 +1,6 @@
 
 javascript:(()=>{
-const ID="VITORIA_DINAMICA_V33";
+const ID="VITORIA_DINAMICA_V34";
 
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
@@ -53,7 +53,7 @@ Math.abs(d)===1?
 
 const names={
 REP:"REPETICAO",
-ALT:"ALTERNANCIA EXATA",
+ALT:"ALTERNANCIA DE DOIS TERMINAIS",
 FIX:"REPETICAO FISICA",
 BLO:"DUPLAS E BLOCOS",
 RET:"QUEBRA E RETORNO",
@@ -71,6 +71,7 @@ try{
 
 H=JSON.parse(
 localStorage.getItem(ID)||
+localStorage.getItem("VITORIA_DINAMICA_V33")||
 localStorage.getItem("VITORIA_DINAMICA_V32")||
 localStorage.getItem("VITORIA_DINAMICA_V31")||
 localStorage.getItem("VITORIA_DINAMICA_V3")||
@@ -87,7 +88,7 @@ H=H.filter(n=>
 Number.isInteger(n)&&n>=0&&n<=36
 );
 
-/* TENDENCIA DOS ULTIMOS 14 GIROS */
+/* TENDENCIA EXCLUSIVA DOS 14 GIROS */
 
 const baseline=range(10).map(t=>
 [0,1,2].map(r=>
@@ -109,12 +110,9 @@ let two=recent.filter(n=>
 covered(n,t,2)).length;
 
 let physical=D.map(d=>({
-
 d,
-
 count:recent.filter(n=>
 exact(n,d)===t).length
-
 }));
 
 let score=
@@ -142,6 +140,41 @@ top:L===14?ranking.slice(0,2):[]
 
 }
 
+/* REFERENCIAS FISICAS FIXAS */
+
+function directionSets(k){
+
+let result=[];
+
+function walk(arr,radius){
+
+if(arr.length===k){
+result.push(arr);
+return;
+}
+
+for(let d of D){
+
+if(Math.abs(d)!==radius)continue;
+
+walk([...arr,d],radius);
+
+}
+
+}
+
+for(let r=0;r<=2;r++){
+walk([],r);
+}
+
+return result;
+
+}
+
+const DIRSETS={
+2:directionSets(2)
+};
+
 /* MOTORES */
 
 function analyze(h,selected="AUTO",adjust=true){
@@ -166,7 +199,7 @@ ref:[],
 
 }
 
-/* MOTOR 1 - REPETICAO ORIGINAL */
+/* MOTOR 1 - REPETICAO */
 
 for(let t=0;t<10;t++){
 
@@ -184,7 +217,7 @@ add(
 t,
 Math.min(run,7),
 "REP",
-`${run} ocorrencias de T${t}`,
+`${run} OCORRENCIAS DE T${t}`,
 nums,
 nums.map(()=>t)
 );
@@ -193,17 +226,18 @@ nums.map(()=>t)
 
 }
 
-/* MOTOR 2 - TODAS AS ALTERNANCIAS EXATAS */
+/* MOTOR 2 - ALTERNANCIA EXATA */
 
 /*
-A referencia fisica de cada terminal
-permanece fixa.
+SOMENTE DOIS TERMINAIS.
 
-Nao permite misturar seco, V1 e V2
-dentro de uma mesma formacao.
+ABABA > B
+AABBA > A
+AAABB > B
 
-A e B podem ter lados diferentes,
-desde que mantenham a mesma distancia.
+SEM ABCABC.
+
+FECHAMENTO NA SEXTA CASA.
 */
 
 const templates=[
@@ -218,45 +252,8 @@ pat:[0,0,1,1,0,0]
 {
 name:"ALTERNANCIA DE TRINCAS",
 pat:[0,0,0,1,1,1]
-},
-{
-name:"ALTERNANCIA CICLICA",
-pat:[0,1,2,0,1,2]
 }
 ];
-
-function directionSets(k){
-
-let result=[];
-
-function walk(arr,radius){
-
-if(arr.length===k){
-
-result.push(arr);
-return;
-
-}
-
-for(let d of D){
-
-if(Math.abs(d)!==radius)continue;
-
-walk([...arr,d],radius);
-
-}
-
-}
-
-for(let r=0;r<=2;r++){
-
-walk([],r);
-
-}
-
-return result;
-
-}
 
 if(L>=5){
 
@@ -264,11 +261,9 @@ let nums=h.slice(-5);
 
 for(let template of templates){
 
-let k=Math.max(...template.pat)+1;
+for(let dirs of DIRSETS[2]){
 
-for(let dirs of directionSets(k)){
-
-let values=Array(k).fill(null);
+let values=[null,null];
 let valid=true;
 
 for(let i=0;i<5;i++){
@@ -292,7 +287,7 @@ break;
 
 if(!valid)continue;
 
-if(new Set(values).size!==k)continue;
+if(values[0]===values[1])continue;
 
 let target=values[template.pat[5]];
 
@@ -304,8 +299,6 @@ let terms=template.pat.slice(0,5)
 let physical=template.pat.slice(0,5)
 .map(p=>dirs[p]);
 
-let pattern=template.pat.map(p=>values[p]);
-
 add(
 target,
 9-Math.abs(expectedOffset)*0.5,
@@ -315,10 +308,12 @@ nums,
 terms,
 {
 dir:physical,
-sixth:true,
 strict:true,
+sixth:true,
+closing:6,
 expectedOffset,
-pattern
+kind:"ALT6",
+pattern:template.pat.map(p=>values[p])
 }
 );
 
@@ -328,53 +323,71 @@ pattern
 
 }
 
-/* ALTERNANCIA INTERCALADA */
+/* INTERCALACAO CORRIGIDA */
+
+/*
+INTERVALO 2:
+
+CASA 2 = A
+CASA 4 = A
+CASA 6 = TESTE A
+
+INTERVALO 3:
+
+CASA 3 = A
+CASA 6 = A
+CASA 9 = TESTE A
+
+APENAS DUAS OCORRENCIAS ANTERIORES.
+
+A TERCEIRA E O TESTE.
+
+SEM MISTURAR REFERENCIAS.
+*/
+
+for(let step of [2,3]){
+
+let closing=step*3;
+
+let needed=closing-1;
+
+if(L<needed)continue;
+
+let nums=h.slice(-needed);
+
+let first=step-1;
+
+let second=step*2-1;
 
 for(let d of D){
 
-for(let step=2;step<=4;step++){
+let t=exact(nums[first],d);
 
-let pos=[];
-let p=L-step;
-
-while(p>=Math.max(0,L-14)){
-
-pos.unshift(p);
-p-=step;
-
-}
-
-if(pos.length<3)continue;
-
-let last=pos.slice(-3);
-
-let t=exact(h[last[0]],d);
-
-if(!last.every(i=>exact(h[i],d)===t)){
+if(exact(nums[second],d)!==t){
 continue;
 }
 
-let start=last[0];
-
-let nums=h.slice(start);
-
 let terms=nums.map((n,i)=>
-last.includes(start+i)?t:null);
+i===first||i===second?t:null);
 
 let dirs=nums.map((n,i)=>
-last.includes(start+i)?d:null);
+i===first||i===second?d:null);
 
 add(
 t,
-6,
+8-Math.abs(d)*0.5,
 "ALT",
-`T${t} INTERCALADO A CADA ${step} CASAS - ${directionName(d)}`,
+`INTERVALO ${step} - T${t} - TERCEIRA OCORRENCIA - CASA ${closing}`,
 nums,
 terms,
 {
 dir:dirs,
 strict:true,
-expectedOffset:d
+expectedOffset:d,
+closing,
+step,
+kind:step===2?"PULO2":"PULO3",
+occurrences:2
 }
 );
 
@@ -382,13 +395,13 @@ expectedOffset:d
 
 }
 
-/* IDENTIFICACAO ANTECIPADA */
+/* IDENTIFICACAO ANTECIPADA ABAB */
 
 if(L>=4&&(selected==="AUTO"||selected==="ALT")){
 
 let nums=h.slice(-4);
 
-for(let dirs of directionSets(2)){
+for(let dirs of DIRSETS[2]){
 
 let a=exact(nums[0],dirs[0]);
 
@@ -403,13 +416,15 @@ exact(nums[3],dirs[1])===b
 
 forming.push({
 m:"ALT",
-desc:"ABAB - EM FORMACAO",
+desc:"ABAB - AGUARDANDO QUINTA CASA",
 nums,
 terms:[a,b,a,b],
 dir:[dirs[0],dirs[1],dirs[0],dirs[1]],
 t:b,
 ref:[],
-strict:true
+strict:true,
+pending:true,
+closing:6
 });
 
 }
@@ -420,41 +435,40 @@ strict:true
 
 /* MOTOR 3 - REPETICAO FISICA FIXA */
 
+/*
+DUAS OCORRENCIAS CONSECUTIVAS.
+
+TESTE NA TERCEIRA.
+
+SECO, -1, +1, -2, +2
+SEPARADAMENTE.
+*/
+
 if(L>=2){
 
 for(let d of D){
 
 let t=exact(h[L-1],d);
 
-let run=0;
+if(exact(h[L-2],d)!==t)continue;
 
-for(let i=L-1;i>=0;i--){
-
-if(exact(h[i],d)!==t)break;
-
-run++;
-
-}
-
-if(run>=2){
-
-let nums=h.slice(-Math.min(run,14));
+let nums=h.slice(-2);
 
 add(
 t,
-Math.min(9,run+4),
+7-Math.abs(d)*0.5,
 "FIX",
-`${run} repeticoes de T${t} - ${directionName(d)}`,
+`DUAS OCORRENCIAS DE T${t} - ${directionName(d)} - TESTE DA TERCEIRA`,
 nums,
-nums.map(()=>t),
+[t,t],
 {
-dir:nums.map(()=>d),
+dir:[d,d],
 strict:true,
-expectedOffset:d
+expectedOffset:d,
+closing:3,
+kind:"FIX3"
 }
 );
-
-}
 
 }
 
@@ -476,7 +490,7 @@ let pat=[
 ...Array(size).fill(t)
 ];
 
-if(L>=pat.length){
+if(L<pat.length)continue;
 
 let nums=h.slice(-pat.length);
 
@@ -490,8 +504,6 @@ size+3,
 nums,
 pat
 );
-
-}
 
 }
 
@@ -664,7 +676,8 @@ nums.map(()=>t),
 dir:dirs,
 strict:true,
 expectedOffset:path[len-1],
-sixth:len===6
+sixth:len===6,
+closing:len
 }
 );
 
@@ -860,7 +873,7 @@ trend:tr
 
 }
 
-/* GEOMETRIA - 25 NUMEROS */
+/* GEOMETRIA DE 25 NUMEROS */
 
 function build25(a){
 
@@ -888,8 +901,6 @@ score[n]+=(r?.score||0)*
 (3-Math.abs(g.d))/3;
 
 }
-
-/* RESPEITA A REFERENCIA EXATA */
 
 for(let s of a.best){
 
@@ -1046,7 +1057,7 @@ return result;
 
 }
 
-/* RESULTADO EXATO DE CADA FORMACAO */
+/* VALIDACAO EXATA */
 
 function checkPattern(s,n){
 
@@ -1075,6 +1086,9 @@ one:[0,0],
 two:[0,0],
 g25:[0,0],
 alt:[0,0],
+alt6:[0,0],
+pulo2:[0,0],
+pulo3:[0,0],
 fix:[0,0],
 physical:[0,0],
 match:[0,0],
@@ -1097,6 +1111,22 @@ stats[key][hit?0:1]++;
 
 }
 
+function uniqueBest(candidates){
+
+if(!candidates.length)return null;
+
+let max=Math.max(...candidates.map(s=>s.w));
+
+let best=candidates.filter(s=>
+Math.abs(s.w-max)<0.000001);
+
+let keys=[...new Set(best.map(s=>
+s.t+":"+(s.expectedOffset??"ANY")))];
+
+return keys.length===1?best[0]:null;
+
+}
+
 for(let i=14;i<h.length;i++){
 
 let a=evaluate(
@@ -1107,27 +1137,40 @@ adjust
 
 let n=h[i];
 
-/* PLACAR INDEPENDENTE DOS MOTORES */
+/* PLACARES INDEPENDENTES */
 
 for(let m of Object.keys(names)){
 
-let candidates=a.signals.filter(s=>s.m===m);
+let best=uniqueBest(
+a.signals.filter(s=>s.m===m)
+);
 
-if(!candidates.length)continue;
+if(!best)continue;
 
-let max=Math.max(...candidates.map(s=>s.w));
-
-let best=candidates.filter(s=>
-Math.abs(s.w-max)<0.000001);
-
-let keys=[...new Set(best.map(s=>
-s.t+":"+(s.expectedOffset??"ANY")))];
-
-if(keys.length!==1)continue;
-
-let hit=checkPattern(best[0],n);
+let hit=checkPattern(best,n);
 
 byMotor[m][hit?0:1]++;
+
+}
+
+/* PLACARES DOS FECHAMENTOS */
+
+for(let [kind,key] of [
+["ALT6","alt6"],
+["PULO2","pulo2"],
+["PULO3","pulo3"],
+["FIX3","fix"]
+]){
+
+let best=uniqueBest(
+a.signals.filter(s=>s.kind===kind)
+);
+
+if(best){
+
+count(key,checkPattern(best,n));
+
+}
 
 }
 
@@ -1183,8 +1226,6 @@ count("alt",altHit);
 if(fix){
 
 fixHit=checkPattern(fix,n);
-
-count("fix",fixHit);
 
 }
 
@@ -1248,7 +1289,7 @@ panel.innerHTML=`
 
 <b style="color:#38bdf8;font-size:18px">
 
-VITORIA DINAMICA V3.3
+VITORIA DINAMICA V3.4
 
 </b>
 
@@ -1264,9 +1305,9 @@ VITORIA DINAMICA V3.3
 style="width:100%;height:70px;background:#1e293b;color:white;box-sizing:border-box"
 placeholder="Cole o historico"></textarea>
 
-<button id="normal">NORMAL</button>
+<button id="normal">NORMAL - ANTIGO PRIMEIRO</button>
 
-<button id="reverse">INVERTIDO</button>
+<button id="reverse">INVERTIDO - RECENTE PRIMEIRO</button>
 
 </details>
 
@@ -1285,7 +1326,7 @@ margin:8px 0">
 
 <option value="REP">REPETICAO</option>
 
-<option value="ALT">TODAS AS ALTERNANCIAS EXATAS</option>
+<option value="ALT">ALTERNANCIAS E INTERCALACOES</option>
 
 <option value="FIX">REPETICAO FISICA FIXA</option>
 
@@ -1386,8 +1427,7 @@ return `<span style="
 display:inline-flex;
 align-items:center;
 justify-content:center;
-width:29px;
-height:30px;
+width:29px;height:30px;
 margin:2px;
 background:${color(n)};
 border:${center?"2px solid #38bdf8":"1px solid #475569"};
@@ -1426,7 +1466,7 @@ return `<div style="
 min-width:35px;
 text-align:center">
 
-${s.sixth?`<small>${i+1} CASA</small>`:""}
+${s.closing?`<small>${i+1} CASA</small>`:""}
 
 ${ball(n)}
 
@@ -1438,7 +1478,7 @@ border-radius:4px">
 
 ${valid.length?
 valid.map(x=>"T"+x).join("/"):
-"-"}
+"X"}
 
 </div>
 
@@ -1462,7 +1502,7 @@ ${s.ref.length?
 
 }).join("");
 
-if(s.sixth){
+if(s.closing&&!s.pending){
 
 cells+=`
 
@@ -1473,10 +1513,13 @@ border:1px dashed #38bdf8;
 border-radius:5px;
 padding:2px">
 
-<small>6 CASA</small>
+<small>${s.closing} CASA</small>
 
 <div style="
-background:#0369a1;
+background:${result===null?
+"#0369a1":
+checkPattern(s,result)?
+"#15803d":"#b91c1c"};
 padding:8px;
 margin:3px 0;
 border-radius:4px">
@@ -1847,7 +1890,9 @@ ${a.numbers.length} numeros distintos
 
 }
 
-${a.best.slice(0,3).map(s=>formation(s)).join("")}
+${a.target!==null?
+a.best.slice(0,3).map(s=>formation(s)).join(""):
+""}
 
 ${a.forming.length?`
 
@@ -1870,9 +1915,13 @@ $("stats").innerHTML=`
 
 <h3>PLACAR DA SIMULACAO</h3>
 
-${stat("ALTERNANCIA EXATA",sim.stats.alt)}
+${stat("ALTERNANCIA - SEXTA CASA",sim.stats.alt6)}
 
-${stat("REPETICAO FISICA FIXA",sim.stats.fix)}
+${stat("INTERVALO 2 - TERCEIRA OCORRENCIA",sim.stats.pulo2)}
+
+${stat("INTERVALO 3 - TERCEIRA OCORRENCIA",sim.stats.pulo3)}
+
+${stat("REPETICAO FISICA - TERCEIRA CASA",sim.stats.fix)}
 
 ${stat("DIRECAO FISICA EXATA",sim.stats.physical)}
 
@@ -1948,8 +1997,9 @@ ${a.trend.top.map(r=>"T"+r.t).join(" / ")||"AGUARDANDO"}
 
 </div>
 
-${a.best.slice(0,3)
-.map(s=>formation(s)).join("")}
+${a.target!==null?
+a.best.slice(0,3).map(s=>formation(s)).join(""):
+""}
 
 ${a.target!==null?
 groupView(a.groups):
