@@ -1,6 +1,6 @@
-
 javascript:(()=>{
-const ID="vitoria-confluencia-v2";
+const ID="vitoria-confluencia-v3";
+
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
 return;
@@ -9,60 +9,53 @@ return;
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
 const RED=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
+
 const POS=Object.fromEntries(W.map((n,i)=>[n,i]));
 
-const KEY="vitoria-confluencia-v2-data";
-const OLD="vitoria-confluencia-v1-data";
+const KEY="vitoria-confluencia-v3-data";
+
+const cache=new Map();
 
 let history=[];
-let logs=[];
-let naturalLogs=[];
 let cycle=null;
-let naturalCycle=null;
-let opened={};
-let cache=new Map();
+let logs=[];
 
 function valid(n){
 return Number.isInteger(n)&&n>=0&&n<=36;
 }
 
 try{
-const s=JSON.parse(
+const data=JSON.parse(
 localStorage.getItem(KEY)||
-localStorage.getItem(OLD)||
+localStorage.getItem("vitoria-confluencia-v2-data")||
+localStorage.getItem("vitoria-confluencia-v1-data")||
 "{}"
 );
-history=Array.isArray(s.history)?
-s.history.filter(valid):[];
-opened=s.opened||{};
+
+history=Array.isArray(data.history)?
+data.history.filter(valid):[];
+
 }catch(e){}
 
 function save(){
 try{
 localStorage.setItem(KEY,JSON.stringify({
-history,logs,naturalLogs,
-cycle,naturalCycle,opened
+history,cycle,logs
 }));
 }catch(e){}
 }
 
-function terminal(n){
-return Math.abs(n)%10;
-}
-
-function around(n,r=1){
+function around(n,r=2){
 const p=POS[n];
+
 return Array.from(
-{length:2*r+1},
+{length:r*2+1},
 (_,i)=>W[(p+i-r+37)%37]
 );
 }
 
-function coverage(t){
-return new Set(
-W.filter(n=>n%10===t)
-.flatMap(n=>around(n,1))
-);
+function terminal(n){
+return Math.abs(n)%10;
 }
 
 function color(n){
@@ -70,14 +63,70 @@ return n===0?"#087b42":
 RED.has(n)?"#b91c1c":"#151b26";
 }
 
-/* SELEÇÃO CONJUNTA DE CINCO REGIÕES */
+/* MOTOR INTERNO */
 
-function optimize(score){
+function analyze(n){
 
-const candidates=W.map((n,i)=>{
-const numbers=around(n,2);
+if(cache.has(n)){
+return cache.get(n);
+}
 
-const total=numbers.reduce(
+const E=W[(POS[n]+36)%37];
+const C=n;
+const D=W[(POS[n]+1)%37];
+
+const operations=[
+E+C,
+D*C,
+E+D-C,
+Math.abs(D-C)
+];
+
+const terminals=operations.map(terminal);
+
+const exact=new Set(
+operations.map(Math.abs).filter(valid)
+);
+
+const main=new Set(
+W.filter(x=>terminals.includes(x%10))
+);
+
+const score=Array(37).fill(0);
+
+for(const t of terminals){
+
+const covered=new Set();
+
+for(const x of W){
+
+if(x%10!==t)continue;
+
+around(x,1).forEach(
+v=>covered.add(v)
+);
+
+}
+
+covered.forEach(x=>score[x]++);
+
+}
+
+/* PRIORIDADE DOS RESULTADOS EXATOS */
+
+const candidates=W.map((center,index)=>{
+
+const numbers=around(center,2);
+
+const exactCount=numbers.filter(
+x=>exact.has(x)
+).length;
+
+const mainCount=numbers.filter(
+x=>main.has(x)
+).length;
+
+const sum=numbers.reduce(
 (s,x)=>s+score[x],0
 );
 
@@ -86,30 +135,37 @@ x=>score[x]>=2
 ).length;
 
 return {
-center:n,
-index:i,
+center,
+index,
 numbers,
-peak:score[n],
-total,
+exactCount,
+mainCount,
+sum,
 strong,
-weight:total*100+strong*10+score[n]
+weight:
+exactCount*1000000+
+mainCount*10000+
+sum*100+
+strong*10+
+score[center]
 };
+
 });
 
+/* CINCO REGIÕES SEM SOBREPOSIÇÃO */
+
 let best=null;
+let bestWeight=-Infinity;
 
-/* Examina todas as combinações
-válidas de cinco blocos disjuntos. */
-
-function search(start,chosen,used,value){
+function search(start,chosen,used,weight){
 
 if(chosen.length===5){
 
-if(!best||value>best.value){
-best={
-value,
-regions:chosen.slice()
-};
+if(weight>bestWeight){
+
+bestWeight=weight;
+best=chosen.slice();
+
 }
 
 return;
@@ -119,250 +175,79 @@ const remaining=5-chosen.length;
 
 for(let i=start;i<=37-remaining;i++){
 
-const c=candidates[i];
+const r=candidates[i];
 
-if(c.numbers.some(n=>used.has(n))){
+if(r.numbers.some(x=>used.has(x))){
 continue;
 }
 
-c.numbers.forEach(n=>used.add(n));
-chosen.push(c);
+r.numbers.forEach(x=>used.add(x));
+
+chosen.push(r);
 
 search(
 i+1,
 chosen,
 used,
-value+c.weight
+weight+r.weight
 );
 
 chosen.pop();
-c.numbers.forEach(n=>used.delete(n));
+
+r.numbers.forEach(x=>used.delete(x));
+
 }
+
 }
 
 search(0,[],new Set(),0);
 
-return (best?.regions||[])
-.sort((a,b)=>
-b.peak-a.peak||
-b.total-a.total||
-b.strong-a.strong||
+const regions=(best||[]).sort((a,b)=>
+b.exactCount-a.exactCount||
+b.mainCount-a.mainCount||
+b.sum-a.sum||
 a.index-b.index
 );
-}
 
-/* MOTOR MATEMÁTICO ORIGINAL */
-
-function analysis(n){
-
-if(cache.has(n))return cache.get(n);
-
-const p=POS[n];
-
-const E=W[(p+36)%37];
-const C=n;
-const D=W[(p+1)%37];
-
-const operations=[
-{name:"E + C",value:E+C},
-{name:"D × C",value:D*C},
-{name:"E + D − C",value:E+D-C},
-{name:"|D − C|",value:Math.abs(D-C)}
-].map(o=>({
-...o,
-t:terminal(o.value),
-coverage:coverage(terminal(o.value))
-}));
-
-const score=Array(37).fill(0);
-const reasons=Array.from(
-{length:37},()=>[]
-);
-
-operations.forEach((o,i)=>{
-o.coverage.forEach(n=>{
-score[n]++;
-reasons[n].push(i+1);
-});
-});
-
-const maximum=Math.max(...score);
-
-/* CONFLUÊNCIA NATURAL REAL */
-
-const groups=[];
-const start=W.findIndex(n=>score[n]<2);
-
-if(start===-1){
-groups.push([...W]);
-}else{
-
-let group=[];
-
-for(let k=1;k<=37;k++){
-
-const n=W[(start+k)%37];
-
-if(score[n]>=2){
-group.push(n);
-}else if(group.length){
-groups.push(group);
-group=[];
-}
-}
-
-if(group.length)groups.push(group);
-}
-
-const natural=groups.map(numbers=>({
-numbers,
-peak:Math.max(
-...numbers.map(n=>score[n])
-),
-total:numbers.reduce(
-(s,n)=>s+score[n],0
-)
-})).sort((a,b)=>
-b.peak-a.peak||
-b.total-a.total||
-b.numbers.length-a.numbers.length
-);
-
-/* CINCO CENTROS EXPANDIDOS */
-
-const selected=optimize(score);
-
-const expandedCoverage=[
+const coverage=[
 ...new Set(
-selected.flatMap(r=>r.numbers)
+regions.flatMap(r=>r.numbers)
 )
 ];
-
-const naturalCoverage=[
-...new Set(
-natural.flatMap(r=>r.numbers)
-)
-];
-
-/* CINCO DESTAQUES NATURAIS
-E COMPLEMENTARES */
-
-const highlights=[];
-
-for(const r of natural){
-
-if(highlights.length===5)break;
-
-const center=r.numbers.slice().sort(
-(a,b)=>score[b]-score[a]||
-POS[a]-POS[b]
-)[0];
-
-highlights.push({
-center,
-numbers:r.numbers,
-peak:r.peak,
-total:r.total,
-type:"NATURAL"
-});
-}
-
-const highlighted=new Set(
-highlights.flatMap(r=>r.numbers)
-);
-
-const complement=W.slice().sort(
-(a,b)=>score[b]-score[a]||
-POS[a]-POS[b]
-);
-
-for(const n of complement){
-
-if(highlights.length===5)break;
-if(highlighted.has(n))continue;
-
-highlights.push({
-center:n,
-numbers:[n],
-peak:score[n],
-total:score[n],
-type:"COMPLEMENTAR"
-});
-
-highlighted.add(n);
-}
 
 const result={
-E,C,D,
+trigger:n,
 operations,
-score,reasons,
-maximum,
-natural,
-highlights,
-selected,
-expandedCoverage,
-naturalCoverage
+terminals,
+exact:[...exact],
+main:[...main],
+score,
+regions,
+coverage
 };
 
 cache.set(n,result);
 
 return result;
+
 }
 
-/* CICLOS INDEPENDENTES */
+/* CICLO VIRTUAL */
 
-function openCycle(type){
+function openCycle(){
 
 if(!history.length)return null;
 
-const trigger=history.at(-1);
-const a=analysis(trigger);
-
-const numbers=type==="natural"?
-a.naturalCoverage:
-a.expandedCoverage;
-
-if(!numbers.length)return null;
+const a=analyze(history.at(-1));
 
 return {
-trigger,
-type,
-coverage:[...numbers],
-centers:a.selected.map(r=>r.center),
-terminals:a.operations.map(o=>o.t),
+trigger:a.trigger,
+regions:a.regions,
+coverage:a.coverage,
 stage:0,
 results:[]
 };
-}
 
-function advance(c,n,target){
-
-if(!c)return null;
-
-c.results.push(n);
-
-if(c.coverage.includes(n)){
-
-target.push({
-...c,
-status:c.stage===0?
-"GREEN":"GREEN G1"
-});
-
-return null;
-}
-
-if(c.stage===0){
-c.stage=1;
-return c;
-}
-
-target.push({
-...c,
-status:"LOSS"
-});
-
-return null;
 }
 
 function process(n){
@@ -370,61 +255,78 @@ function process(n){
 if(!valid(n))return;
 
 if(!cycle&&history.length){
-cycle=openCycle("expanded");
-}
-
-if(!naturalCycle&&history.length){
-naturalCycle=openCycle("natural");
+cycle=openCycle();
 }
 
 history.push(n);
 
-cycle=advance(cycle,n,logs);
+if(cycle){
 
-naturalCycle=advance(
-naturalCycle,n,naturalLogs
-);
+cycle.results.push(n);
+
+if(cycle.coverage.includes(n)){
+
+logs.push({
+...cycle,
+status:cycle.stage===0?
+"GREEN":"GREEN G1"
+});
+
+cycle=null;
+
+}else if(cycle.stage===0){
+
+cycle.stage=1;
+
+}else{
+
+logs.push({
+...cycle,
+status:"LOSS"
+});
+
+cycle=null;
+
+}
+
+}
 
 if(!cycle){
-cycle=openCycle("expanded");
+cycle=openCycle();
 }
 
-if(!naturalCycle){
-naturalCycle=openCycle("natural");
-}
-}
-
-function add(n){
-if(!valid(n))return;
-process(n);
-save();
-render();
 }
 
 function rebuild(source){
 
 history=[];
-logs=[];
-naturalLogs=[];
 cycle=null;
-naturalCycle=null;
+logs=[];
 
 for(const n of source){
 process(n);
 }
 
 save();
+
 }
 
-function replay(){
-rebuild([...history]);
+function add(n){
+
+if(!valid(n))return;
+
+process(n);
+save();
 render();
+
 }
 
-/* INTERFACE */
+/* INTERFACE LIMPA */
 
 const host=document.createElement("div");
+
 host.id=ID;
+
 document.body.appendChild(host);
 
 const root=host.attachShadow({mode:"open"});
@@ -437,47 +339,32 @@ root.innerHTML=`
 .panel{
 position:fixed;
 inset:8px;
-max-width:680px;
+max-width:600px;
 margin:auto;
 z-index:2147483647;
 background:#0b1120;
 color:#f1f5f9;
 border:1px solid #334155;
 border-radius:16px;
-overflow:auto;
-font:14px Arial,sans-serif;
 padding:12px;
-box-shadow:0 15px 60px #0009
-}
-
-h2{font-size:19px;margin:0}
-
-h3{
-font-size:13px;
-margin:14px 0 8px;
-color:#94a3b8
-}
-
-.header,.row{
-display:flex;
-gap:6px;
-align-items:center;
-flex-wrap:wrap
+overflow:auto;
+font:14px Arial,sans-serif
 }
 
 .header{
-justify-content:space-between
+display:flex;
+justify-content:space-between;
+align-items:center;
+gap:5px;
+margin-bottom:12px
 }
 
-.card{
-background:#151e30;
-border:1px solid #29364a;
-border-radius:10px;
-padding:10px;
-margin-top:9px
+h2{
+font-size:18px;
+margin:0
 }
 
-button,select,input,textarea{
+button,textarea,select,input{
 font:inherit;
 color:#fff;
 background:#202c40;
@@ -488,27 +375,22 @@ padding:9px
 
 button{cursor:pointer}
 
-textarea{
-width:100%;
-min-height:65px;
-resize:vertical
+.row{
+display:flex;
+align-items:center;
+gap:5px;
+flex-wrap:wrap
 }
-
-input{width:85px}
-
-.primary{background:#0369a1}
-.danger{background:#991b1b}
 
 .ball{
 display:inline-flex;
 align-items:center;
 justify-content:center;
-width:33px;
-height:33px;
+width:35px;
+height:35px;
 border-radius:6px;
 font-weight:bold;
-border:1px solid #ffffff22;
-color:white
+border:1px solid #ffffff22
 }
 
 .center{
@@ -516,218 +398,134 @@ outline:2px solid #facc15;
 outline-offset:1px
 }
 
+.region{
+display:flex;
+align-items:center;
+justify-content:center;
+gap:8px;
+margin:9px 0
+}
+
+.regionLabel{
+width:24px;
+color:#94a3b8;
+font-weight:bold
+}
+
 .grid{
 display:grid;
 grid-template-columns:repeat(7,1fr);
-gap:5px
+gap:5px;
+margin-top:10px
 }
 
 .key{
-min-height:39px;
+min-height:43px;
 font-weight:bold;
-padding:6px
+font-size:16px;
+padding:5px
 }
 
-.op{
-display:flex;
-justify-content:space-between;
-padding:8px 0;
-border-bottom:1px solid #ffffff12
+.title{
+font-size:12px;
+color:#94a3b8;
+font-weight:bold;
+margin:12px 0 8px
 }
 
-.region{
-padding:10px 0;
-border-bottom:1px solid #ffffff12
-}
-
-.small{
-font-size:11px;
-color:#94a3b8
+.status{
+text-align:center;
+font-size:16px;
+font-weight:bold;
+padding:9px;
+border-radius:8px;
+background:#172033;
+margin:10px 0
 }
 
 .green{color:#4ade80}
 .yellow{color:#facc15}
 .red{color:#fb7185}
 
-.stats{
-display:grid;
-grid-template-columns:repeat(4,1fr);
-gap:4px;
-text-align:center
+.small{
+font-size:11px;
+color:#94a3b8
 }
-
-.stat{
-background:#0b1120;
-border-radius:8px;
-padding:8px 2px
-}
-
-.stat b{
-display:block;
-font-size:20px
-}
-
-.wheel{
-display:grid;
-grid-template-columns:repeat(7,1fr);
-gap:5px
-}
-
-.wcell{
-border-radius:6px;
-padding:8px 2px;
-text-align:center;
-font-weight:bold;
-background:#1e293b
-}
-
-.s0{opacity:.45}
-.s1{background:#334155}
-.s2{background:#075985}
-.s3{background:#15803d}
-.s4{background:#a16207}
 
 details{
-background:#151e30;
-border:1px solid #29364a;
-border-radius:10px;
-margin-top:9px;
-overflow:hidden
+margin-top:12px
 }
 
 summary{
 cursor:pointer;
-padding:13px 10px;
-font-weight:bold;
-font-size:12px;
-color:#cbd5e1;
-list-style:none;
-display:flex;
-align-items:center;
-justify-content:space-between;
-gap:6px
+color:#94a3b8;
+font-size:12px
 }
 
-summary::-webkit-details-marker{
-display:none
+textarea{
+width:100%;
+min-height:65px;
+margin-top:8px
 }
 
-summary::after{
-content:"▸";
-font-size:19px;
-color:#94a3b8
-}
-
-details[open]>summary::after{
-content:"▾"
-}
-
-details[open]>summary{
-border-bottom:1px solid #29364a
-}
-
-.body{padding:10px}
-
-.log{
-display:flex;
-justify-content:space-between;
-gap:5px;
-padding:9px 0;
-border-bottom:1px solid #ffffff12
-}
-
-.tag{
-font-size:10px;
-padding:3px 6px;
-border-radius:4px;
-background:#263449
-}
+.primary{background:#0369a1}
 
 </style>
 
 <div class="panel">
 
 <div class="header">
-<div>
-<h2>VITÓRIA CONFLUÊNCIA</h2>
-<div class="small">
-V2.0 • Cinco regiões • 25 números
-</div>
-</div>
+<h2>VITÓRIA V3.0</h2>
 <button id="close">✕</button>
 </div>
 
-<details data-section="import">
-<summary>IMPORTAR HISTÓRICO</summary>
-<div class="body">
+<div id="output"></div>
+
+<div class="grid" id="keyboard"></div>
+
+<div class="row"
+style="margin-top:10px;justify-content:center">
+
+<button id="undo">Apagar último</button>
+
+<button id="copy">Copiar histórico</button>
+
+</div>
+
+<details>
+<summary>Importar histórico</summary>
 
 <textarea id="import"
-placeholder="Cole os números aqui">
-</textarea>
+placeholder="Cole os números"></textarea>
 
 <div class="row">
+
 <select id="order">
+
 <option value="newest">
 Mais recente primeiro
 </option>
+
 <option value="oldest">
 Mais antigo primeiro
 </option>
+
 </select>
 
 <button id="load" class="primary">
 Importar
 </button>
-</div>
 
 </div>
+
 </details>
 
-<div id="output"></div>
+<div class="small"
+style="margin-top:12px;text-align:center">
 
-<h3>INSERIR RESULTADO</h3>
+Simulação virtual • Sem vantagem
+preditiva comprovada.
 
-<div class="row">
-<input id="manual"
-type="number"
-min="0"
-max="36"
-placeholder="0–36">
-
-<button id="add" class="primary">
-Inserir
-</button>
-
-<button id="undo">
-Apagar último
-</button>
-</div>
-
-<div class="grid"
-id="keyboard"
-style="margin-top:8px">
-</div>
-
-<details data-section="history">
-<summary>HISTÓRICO E CONTROLES</summary>
-
-<div class="body">
-<div class="row">
-<button id="test">Simular histórico</button>
-<button id="copy">Copiar normal</button>
-<button id="reverse">Copiar invertido</button>
-<button id="clear" class="danger">Limpar</button>
-</div>
-
-<div id="allhistory"
-style="margin-top:10px;line-height:1.8">
-</div>
-</div>
-</details>
-
-<div class="small" style="margin-top:14px">
-Simulação virtual. Frequência de acertos
-não comprova vantagem financeira.
 </div>
 
 </div>`;
@@ -736,484 +534,185 @@ const $=s=>root.querySelector(s);
 
 function ball(n,center=false){
 
-return `<span class="ball
-${center?"center":""}"
-style="background:${color(n)}">
-${n}</span>`;
-}
+return \`<span class="ball
+\${center?"center":""}"
+style="background:\${color(n)}">
+\${n}</span>\`;
 
-function section(id,title,body,def=false){
-
-const isOpen=opened[id]??def;
-
-return `
-<details data-section="${id}"
-${isOpen?"open":""}>
-<summary>${title}</summary>
-<div class="body">${body}</div>
-</details>`;
-}
-
-function stats(source,title){
-
-const g=source.filter(
-x=>x.status==="GREEN"
-).length;
-
-const g1=source.filter(
-x=>x.status==="GREEN G1"
-).length;
-
-const l=source.filter(
-x=>x.status==="LOSS"
-).length;
-
-const total=g+g1+l;
-
-const rate=total?
-((g+g1)*100/total).toFixed(1):
-"0.0";
-
-const average=total?
-(source.reduce(
-(s,x)=>s+x.coverage.length,0
-)/total).toFixed(1):
-"0";
-
-return `
-<div class="card">
-
-<div class="small"
-style="margin-bottom:8px">
-${title} • ${total} ciclos
-</div>
-
-<div class="stats">
-
-<div class="stat green">
-<b>${g}</b>GREEN
-</div>
-
-<div class="stat yellow">
-<b>${g1}</b>G1
-</div>
-
-<div class="stat red">
-<b>${l}</b>LOSS
-</div>
-
-<div class="stat">
-<b>${rate}%</b>Taxa
-</div>
-
-</div>
-
-<div class="small"
-style="margin-top:7px">
-Cobertura média: ${average}/37
-</div>
-
-</div>`;
-}
-
-function cycleHTML(c,title){
-
-if(!c)return `
-<div class="region">
-<b>${title}</b>
-<div class="small">Sem ciclo ativo</div>
-</div>`;
-
-return `
-<div class="region">
-
-<div class="row">
-<b>${title}</b>
-<span class="${c.stage?"yellow":"green"}">
-${c.stage?"GALE 1":"ENTRADA DIRETA"}
-</span>
-</div>
-
-<div class="small"
-style="margin-top:6px">
-Gatilho: ${c.trigger}
-• ${c.coverage.length} números
-</div>
-
-<div class="small">
-Terminais: ${c.terminals.join(" — ")}
-</div>
-
-${c.type==="expanded"?`
-<div class="small">
-Centros: ${c.centers.join(" — ")}
-</div>`:""}
-
-<div class="row" style="margin-top:8px">
-${c.coverage.map(n=>ball(n)).join("")}
-</div>
-
-<div class="small"
-style="margin-top:8px">
-${c.stage?
-"Cobertura congelada até encerrar o G1":
-"Aguardando próximo resultado"}
-</div>
-
-</div>`;
-}
-
-function logsHTML(source){
-
-return source.slice(-20).reverse().map(l=>`
-<div class="log">
-
-<div>
-${l.trigger} → ${l.results.join(" → ")}
-<div class="small">
-${l.coverage.length} números cobertos
-</div>
-</div>
-
-<b class="${
-l.status==="LOSS"?"red":
-l.status==="GREEN G1"?"yellow":
-"green"
-}">
-${l.status}
-</b>
-
-</div>`).join("")||
-"Nenhum ciclo concluído";
 }
 
 function render(){
 
-let html=stats(
-logs,
-"PLACAR EXPANDIDO"
-);
-
-html+=stats(
-naturalLogs,
-"PLACAR NATURAL"
-);
-
-html+=`
-<h3>
-LINHA DO TEMPO • ${history.length}
-</h3>
-
-<div class="row">
-${history.slice(-14).reverse()
-.map(n=>ball(n)).join("")}
-</div>`;
+let html="";
 
 if(history.length){
 
-const a=analysis(history.at(-1));
-
-/* GEOMETRIA ATUAL */
-
-html+=section(
-"geometry",
-"GEOMETRIA ATUAL • "+a.C,
-`
+html+=\`
 <div class="row"
 style="justify-content:center">
-${ball(a.E)}
-${ball(a.C,true)}
-${ball(a.D)}
-</div>
-
-${a.operations.map(o=>`
-<div class="op">
-<span>${o.name}</span>
-<span>
-${o.value} →
-<b class="yellow">T${o.t}</b>
-</span>
-</div>`).join("")}
-`
-);
-
-/* CONFLUÊNCIA NATURAL */
-
-html+=section(
-"natural",
-"CONFLUÊNCIA NATURAL • "+
-a.natural.length+" regiões",
-`
-${a.highlights.map((r,i)=>`
-<div class="region">
-
-<div class="row">
-<b>${i+1}ª • Centro ${r.center}</b>
-<span class="tag">${r.type}</span>
-<span class="yellow">${r.peak}/4</span>
-</div>
-
-<div class="row" style="margin-top:8px">
-${r.numbers.map(n=>
-ball(n,n===r.center)
-).join("")}
-</div>
-
-<div class="small"
-style="margin-top:5px">
-Pontuação:
-${r.numbers.map(n=>a.score[n]).join(" — ")}
-</div>
-
-</div>`).join("")}
-
-<div class="small"
-style="margin-top:8px">
-${a.natural.length} regiões naturais reais.
-Complementares não são contabilizadas
-no placar natural.
-</div>
-`
-);
-
-/* CINCO REGIÕES EXPANDIDAS */
-
-html+=section(
-"expanded",
-"REGIÕES EXPANDIDAS • 5 CENTROS",
-`
-${a.selected.map((r,i)=>`
-<div class="region">
-
-<div class="row">
-<b>${i+1}ª • Centro ${r.center}</b>
-<span class="yellow">${r.peak}/4</span>
-<span class="tag">
-${r.peak>=2?
-"NATURAL":"COMPLEMENTAR"}
-</span>
-</div>
-
-<div class="row"
-style="margin-top:8px">
-${r.numbers.map(n=>
-ball(n,n===r.center)
-).join("")}
-</div>
-
-<div class="small"
-style="margin-top:5px">
-Pontuação:
-${r.numbers.map(n=>a.score[n]).join(" — ")}
-• Soma ${r.total}
-</div>
-
-</div>`).join("")}
-
-<div class="small"
-style="margin-top:8px">
-${a.expandedCoverage.length} números distintos.
-Cinco regiões sem sobreposição.
-</div>
-`,
-true
-);
-
-/* CICLO ATIVO */
-
-html+=section(
-"active",
-"CICLO VIRTUAL ATIVO • "+
-(cycle?.stage?"G1":"DIRETO"),
-cycleHTML(cycle,"EXPANDIDO")+
-cycleHTML(naturalCycle,"NATURAL"),
-true
-);
-
-/* MAPA */
-
-html+=section(
-"map",
-"MAPA DE CONFLUÊNCIA • 37 NÚMEROS",
-`
-<div class="wheel">
-
-${W.map(n=>`
-<div class="wcell s${a.score[n]}">
-${n}<br>
-<span class="small">
-${a.score[n]}/4
-</span>
-</div>`).join("")}
-
-</div>
-
-<div class="small"
-style="margin-top:8px">
-0: nenhuma correspondência<br>
-1: isolada<br>
-2: dupla<br>
-3: tripla<br>
-4: máxima
-</div>
-`
-);
+\${history.slice(-7).reverse()
+.map(n=>ball(n)).join("")}
+</div>\`;
 
 }
 
-/* ÚLTIMOS CICLOS */
+if(cycle){
 
-html+=section(
-"logs",
-"ÚLTIMOS CICLOS • EXPANDIDO",
-logsHTML(logs)
-);
+html+=\`
+<div class="status
+\${cycle.stage?"yellow":"green"}">
 
-html+=section(
-"naturalLogs",
-"ÚLTIMOS CICLOS • NATURAL",
-logsHTML(naturalLogs)
-);
+\${cycle.stage?"GALE 1":"ENTRADA VIRTUAL"}
+
+</div>
+
+<div class="small"
+style="text-align:center">
+
+Gatilho: \${cycle.trigger}
+• \${cycle.coverage.length} números
+
+</div>
+
+\${cycle.regions.map((r,i)=>\`
+
+<div class="region">
+
+<span class="regionLabel">
+\${i+1}ª
+</span>
+
+\${r.numbers.map(n=>
+ball(n,n===r.center)
+).join("")}
+
+</div>
+
+\`).join("")}
+
+\`;
+
+}else{
+
+html+=\`
+<div class="status">
+Insira o primeiro número
+</div>\`;
+
+}
+
+const last=logs.at(-1);
+
+if(last){
+
+html+=\`
+<div class="small"
+style="text-align:center">
+
+Último ciclo:
+
+<span class="\${
+last.status==="LOSS"?"red":
+last.status==="GREEN G1"?
+"yellow":"green"
+}">
+
+\${last.status}
+
+</span>
+
+</div>\`;
+
+}
 
 $("#output").innerHTML=html;
 
-$("#allhistory").textContent=
-history.slice().reverse().join(" ");
-
-bindDetails();
 }
-
-/* MEMORIZA QUADROS ABERTOS */
-
-function bindDetails(){
-
-root.querySelectorAll(
-"details[data-section]"
-).forEach(d=>{
-
-const key=d.dataset.section;
-
-if(key in opened){
-d.open=opened[key];
-}
-
-d.ontoggle=()=>{
-if(!d.isConnected)return;
-opened[key]=d.open;
-save();
-};
-
-});
-}
-
-/* TECLADO */
 
 $("#keyboard").innerHTML=
-Array.from({length:37},(_,n)=>
-`<button class="key"
-data-n="${n}"
-style="background:${color(n)}">
-${n}</button>`
-).join("");
+Array.from({length:37},(_,n)=>\`
+
+<button class="key"
+data-n="\${n}"
+style="background:\${color(n)}">
+
+\${n}
+
+</button>
+
+\`).join("");
 
 $("#keyboard").addEventListener(
 "click",e=>{
 
 const b=e.target.closest("[data-n]");
 
-if(b)add(Number(b.dataset.n));
+if(b){
+add(Number(b.dataset.n));
+}
 
 });
 
-/* CONTROLES */
+$("#close").onclick=()=>{
+host.remove();
+};
 
-$("#close").onclick=()=>host.remove();
+$("#undo").onclick=()=>{
+
+rebuild(history.slice(0,-1));
+
+render();
+
+};
 
 $("#load").onclick=()=>{
 
 const nums=(
-$("#import").value.match(/-?\d+/g)||[]
+$("#import").value.match(/-?\\d+/g)||[]
 ).map(Number).filter(valid);
 
 if(!nums.length)return;
 
-const source=$("#order").value==="newest"?
-nums.reverse():nums;
+rebuild(
+$("#order").value==="newest"?
+nums.reverse():nums
+);
 
-rebuild(source);
-render();
-};
+$("#import").value="";
 
-$("#add").onclick=()=>{
-
-const v=$("#manual").value;
-
-if(v.trim()!==""){
-add(Number(v));
-}
-
-$("#manual").value="";
-};
-
-$("#manual").addEventListener(
-"keydown",e=>{
-
-if(e.key==="Enter"){
-$("#add").click();
-}
-
-});
-
-$("#undo").onclick=()=>{
-
-const source=history.slice(0,-1);
-
-rebuild(source);
 render();
 
 };
 
-$("#test").onclick=replay;
+$("#copy").onclick=async()=>{
 
-async function copyText(value){
+const text=history.slice()
+.reverse().join(" ");
 
 try{
-await navigator.clipboard.writeText(value);
+
+await navigator.clipboard.writeText(text);
+
 }catch(e){
 
 const t=document.createElement("textarea");
-t.value=value;
+
+t.value=text;
+
 root.appendChild(t);
+
 t.select();
+
 document.execCommand("copy");
+
 t.remove();
 
 }
-}
-
-$("#copy").onclick=()=>{
-copyText(history.slice().reverse().join(" "));
-};
-
-$("#reverse").onclick=()=>{
-copyText(history.join(" "));
-};
-
-$("#clear").onclick=()=>{
-
-if(!confirm("Limpar todo o histórico?")){
-return;
-}
-
-rebuild([]);
-render();
 
 };
-
-/* RECUPERA HISTÓRICO DA V1
-E RECALCULA COM A NOVA LÓGICA */
 
 rebuild([...history]);
+
 render();
 
 })();
