@@ -1,6 +1,6 @@
 
 javascript:(()=>{
-const ID="VITORIA_ALT14";
+const ID="VITORIA_DINAMICA";
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
 return;
@@ -8,883 +8,546 @@ return;
 
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
-const RED=[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
-
-const KEY="VITORIA_ALT14_HISTORY";
-
-let H=[];
-
-try{
-H=JSON.parse(localStorage.getItem(KEY)||"[]");
-H=H.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
-}catch(e){H=[];}
-
-function save(){
-try{
-localStorage.setItem(KEY,JSON.stringify(H));
-}catch(e){}
-}
-
-function neighbors(n){
-const i=W.indexOf(n);
-return [W[(i+36)%37],n,W[(i+1)%37]];
-}
-
-function terminals(n){
-return [...new Set(neighbors(n).map(x=>x%10))];
-}
-
-function coverage(t){
-const S=new Set();
-W.filter(n=>n%10===t).forEach(n=>{
-neighbors(n).forEach(x=>S.add(x));
-});
-return [...S].sort((a,b)=>a-b);
-}
-
-function has(n,t){
-return terminals(n).includes(t);
-}
-
-function findSignals(block){
-
-const end=block.length-1;
-let signals=[];
-
-for(let step=1;step<=3;step++){
-
-let i=end-2*step;
-let j=end-step;
-let k=end;
-let close=end+step;
-
-if(i<0||close>=14)continue;
-
-let n1=block[i];
-let n2=block[j];
-let n3=block[k];
-
-let A=terminals(n1).filter(t=>has(n3,t));
-let B=terminals(n2);
-
-for(let a of A){
-for(let b of B){
-
-if(a===b)continue;
-
-let direct=
-Number(n1%10===a)+
-Number(n2%10===b)+
-Number(n3%10===a);
-
-let exclusive=
-Number(!has(n1,b))+
-Number(!has(n2,a))+
-Number(!has(n3,b));
-
-let repeated=
-Number(n1===n2)+
-Number(n2===n3);
-
-let score=
-direct*20+
-exclusive*8+
-(step===1?6:step===2?4:2)-
-repeated*15;
-
-signals.push({
-a,b,step,
-positions:[i,j,k,close],
-numbers:[n1,n2,n3],
-close,
-score,
-direct,
-exclusive
-});
-
-}
-}
-}
-
-signals.sort((a,b)=>
-b.score-a.score||
-a.step-b.step||
-a.b-b.b||
-a.a-b.a
-);
-
-return signals;
-}
-
-function selectSignal(block){
-
-let all=findSignals(block);
-
-if(!all.length)return null;
-
-let best=all[0];
-
-if(best.direct<1)return null;
-
-let conflicting=all.find(x=>
-x.b!==best.b&&x.score===best.score
-);
-
-if(conflicting)return null;
-
-return best;
-}
-
-function simulate(block){
-
-let active=null;
-let attempts=[];
-let green=false;
-let lastResult=null;
-
-for(let i=0;i<block.length;i++){
-
-let n=block[i];
-
-if(active&&i===active.close){
-
-let hit=has(n,active.b);
-let dry=n%10===active.b;
-
-lastResult={
-...active,
-result:n,
-status:hit?"GREEN":"LOSS",
-dry
+const terminals=n=>{
+let i=W.indexOf(n);
+return [...new Set([
+W[(i+36)%37]%10,
+n%10,
+W[(i+1)%37]%10
+])];
 };
 
-attempts.push(lastResult);
+const coverage=t=>W.filter(n=>terminals(n).includes(t));
+const has=(n,t)=>terminals(n).includes(t);
+const shared=(a,b)=>terminals(a).filter(t=>has(b,t));
 
-active=null;
+let H=[];
+try{
+H=JSON.parse(localStorage.getItem(ID)||"[]");
+}catch(e){}
+if(!Array.isArray(H))H=[];
+H=H.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
 
-if(hit){
-green=true;
-break;
+function analyze(h){
+
+const L=h.length;
+const signals=[];
+const scores=Array(10).fill(0);
+
+function add(t,w,motor,description){
+if(t<0||t>9)return;
+signals.push({t,w,motor,description});
+scores[t]+=w;
+}
+
+if(L<8)return {signals,scores,target:null};
+
+const recent=h.slice(-14);
+
+for(let t=0;t<10;t++){
+
+/* MOTOR 1: REPETICAO */
+
+let run=0;
+
+for(let j=L-1;j>=0&&has(h[j],t);j--){
+run++;
+}
+
+if(run>=3){
+add(t,Math.min(run,6),
+"REPETICAO",
+`${run} ocorrencias consecutivas de T${t}`);
+}
+
+/* MOTOR 2: ALTERNANCIA ESPACADA */
+
+for(let step=2;step<=3;step++){
+
+let count=0;
+let pos=L-step;
+
+while(pos>=Math.max(0,L-14)&&has(h[pos],t)){
+count++;
+pos-=step;
+}
+
+if(count>=3){
+add(t,count+1,
+"ALTERNANCIA",
+`T${t}: ${count} ocorrencias a cada ${step} casas`);
 }
 
 }
 
-if(!green&&!active){
+/* MOTOR 3: BLOCOS E DUPLAS */
 
-let prefix=block.slice(0,i+1);
+for(let size=2;size<=4;size++){
 
-let candidate=selectSignal(prefix);
+for(let b=0;b<10;b++){
 
-if(candidate){
-active=candidate;
+if(b===t)continue;
+
+let pattern=[
+...Array(size).fill(t),
+...Array(size).fill(b),
+...Array(size).fill(t)
+];
+
+if(pattern.length>L)continue;
+
+let part=h.slice(-pattern.length);
+
+if(pattern.every((x,j)=>has(part[j],x))){
+add(b,size+2,
+"BLOCOS",
+`T${t} / T${b} / T${t}, blocos de ${size}`);
 }
 
 }
 
+if(L>=size*4){
+
+let part=h.slice(-size*4);
+
+const block=(start,x)=>
+part.slice(start,start+size).every(n=>has(n,x));
+
+if(block(0,t)&&block(size*2,t)){
+
+for(let b=0;b<10;b++){
+if(b===t||!block(size,b))continue;
+
+for(let c=0;c<10;c++){
+if(c===t||c===b)continue;
+
+if(block(size*3,c)){
+add(t,size+3,
+"BLOCOS",
+`T${t} / T${b} / T${t} / T${c}`);
+}
+
+}
+
+}
+
+}
+
+}
+
+}
+
+/* MOTOR 4: QUEBRA E RETORNO */
+
+for(let left=2;left<=5;left++){
+for(let right=2;right<=5;right++){
+for(let gap=1;gap<=2;gap++){
+
+let total=left+right+gap;
+
+if(L<total)continue;
+
+let p=h.slice(-total);
+let a=p.slice(0,left);
+let b=p.slice(left,left+gap);
+let c=p.slice(left+gap);
+
+if(!a.every(n=>has(n,t)))continue;
+if(!c.every(n=>has(n,t)))continue;
+if(!b.every(n=>!has(n,t)))continue;
+
+let options=terminals(b[0]).filter(
+x=>b.every(n=>has(n,x))
+);
+
+for(let x of options){
+add(x,Math.min(left,right)+1,
+"QUEBRA E RETORNO",
+`T${t}: ${left} + quebra ${gap} + ${right}`);
+}
+
+}
+}
+}
+
+}
+
+/* MOTOR 5: REPETICAO HISTORICA */
+
+for(let lag=8;lag<=14;lag++){
+
+let count=0;
+
+while(
+count<14 &&
+L-1-count-lag>=0 &&
+shared(
+h[L-1-count],
+h[L-1-count-lag]
+).length
+){
+count++;
+}
+
+if(count<5)continue;
+
+let ref=h[L-lag];
+
+for(let t of terminals(ref)){
+add(t,count,
+"HISTORICO",
+`${count} correspondencias, ${lag} giros atras; referencia ${ref}`);
+}
+
+}
+
+/* CONSOLIDACAO POR MOTOR */
+
+let unique=Array.from({length:10},()=>({}));
+
+for(let s of signals){
+unique[s.t][s.motor]=Math.max(
+unique[s.t][s.motor]||0,s.w
+);
+}
+
+let ranking=unique.map((m,t)=>({
+t,
+score:Object.values(m).reduce((a,b)=>a+b,0),
+motors:Object.keys(m).length
+})).sort((a,b)=>
+b.score-a.score||
+b.motors-a.motors||
+a.t-b.t
+);
+
+let first=ranking[0];
+let second=ranking[1];
+
+let target=null;
+
+if(
+first.motors>=2 &&
+first.score>second.score &&
+first.score>=6
+){
+target=first.t;
 }
 
 return {
-active,
-attempts,
-green,
-lastResult,
-complete:block.length===14
+target,
+signals,
+ranking,
+scores,
+recent
 };
 
 }
 
-let panel=document.createElement("div");
+/* SIMULACAO SEM OLHAR O FUTURO */
+
+function simulate(h){
+
+let log=[];
+let green=0;
+let loss=0;
+
+for(let i=14;i<h.length;i++){
+
+let a=analyze(h.slice(0,i));
+
+if(a.target===null)continue;
+
+let t=a.target;
+let n=h[i];
+let hit=has(n,t);
+
+if(hit)green++;
+else loss++;
+
+log.push({
+giro:i+1,
+t,
+n,
+hit
+});
+
+}
+
+return {green,loss,log};
+
+}
+
+/* INTERFACE */
+
+const panel=document.createElement("div");
 
 panel.id=ID;
 
 panel.style.cssText=`
 position:fixed;
-inset:0;
-z-index:2147483647;
-background:#080d17;
-color:white;
-font-family:Arial,sans-serif;
+top:3%;
+left:3%;
+width:94%;
+max-width:560px;
+max-height:94vh;
 overflow:auto;
-padding:10px;
-box-sizing:border-box;
-`;
-
-panel.innerHTML=`
-<style>
-
-#${ID} *{
-box-sizing:border-box;
-}
-
-#${ID} button{
-border:1px solid #40516a;
-border-radius:8px;
-background:#26354b;
+background:#10151f;
 color:white;
-font-weight:bold;
-padding:10px;
-cursor:pointer;
-touch-action:manipulation;
-}
-
-#${ID} .card{
-background:#121c2c;
-border:1px solid #293a52;
-border-radius:12px;
+border:2px solid #38bdf8;
+border-radius:14px;
 padding:12px;
-margin:8px 0;
-}
-
-#${ID} .keypad{
-display:grid;
-grid-template-columns:repeat(7,minmax(0,1fr));
-gap:5px;
-}
-
-#${ID} .num{
-height:46px;
-font-size:20px;
-padding:0;
-}
-
-#${ID} .timeline{
-display:grid;
-grid-template-columns:repeat(14,minmax(0,1fr));
-gap:3px;
-margin:10px 0;
-}
-
-#${ID} .cell{
-min-height:43px;
-border-radius:5px;
-display:flex;
-flex-direction:column;
-align-items:center;
-justify-content:center;
-font-size:13px;
-font-weight:bold;
-background:#26354b;
-}
-
-#${ID} .small{
-font-size:10px;
-color:#cbd5e1;
-}
-
-#${ID} .muted{
-color:#94a3b8;
-font-size:12px;
-}
-
-#${ID} .green{
-color:#4ade80;
-}
-
-#${ID} .red{
-color:#fb7185;
-}
-
-#${ID} .yellow{
-color:#facc15;
-}
-
-#${ID} .stat{
-text-align:center;
-padding:8px;
-background:#1b293d;
-border-radius:8px;
-}
-
-#${ID} .stat strong{
-display:block;
-font-size:25px;
-margin-top:5px;
-}
-
-</style>
-
-<div style="display:flex;
-justify-content:space-between;
-align-items:center">
-
-<div>
-<div style="font-size:21px;
-font-weight:bold;color:#4ade80">
-VITÓRIA ALTERNÂNCIA
-</div>
-
-<div class="muted">
-V1.0 • BLOCOS DE 14
-</div>
-</div>
-
-<button id="vClose">X</button>
-
-</div>
-
-<div id="vStats"></div>
-
-<div id="vSignal"></div>
-
-<div class="card">
-
-<div style="display:flex;
-justify-content:space-between">
-<b>TECLADO NUMÉRICO</b>
-<span class="muted">0 A 36</span>
-</div>
-
-<div id="vKeyboard"
-class="keypad"
-style="margin-top:10px"></div>
-
-<div style="display:flex;
-gap:5px;margin-top:10px">
-
-<button id="vUndo"
-style="flex:1">
-APAGAR ÚLTIMO
-</button>
-
-<button id="vReset"
-style="flex:1">
-ZERAR
-</button>
-
-<button id="vCopy"
-style="flex:1">
-COPIAR
-</button>
-
-</div>
-
-</div>
-
-<div id="vCurrent"></div>
-
-<div id="vHistory"></div>
-
+z-index:2147483647;
+font:14px Arial,sans-serif;
+box-sizing:border-box;
+box-shadow:0 10px 40px #0009;
 `;
 
 document.body.appendChild(panel);
 
-const $=id=>panel.querySelector("#"+id);
+panel.innerHTML=`
+<div style="display:flex;justify-content:space-between;align-items:center">
+<b style="color:#38bdf8;font-size:17px">
+VITORIA - LEITURA DINAMICA
+</b>
+<button id="vdclose">X</button>
+</div>
 
-function keyboard(){
+<p style="color:#94a3b8">
+Laboratorio de simulacao historica
+</p>
 
-let html="";
+<textarea id="vdimport"
+style="width:100%;height:65px;background:#1e293b;color:white;box-sizing:border-box"
+placeholder="Cole os numeros aqui"></textarea>
 
-for(let n=0;n<=36;n++){
+<div style="display:flex;gap:5px;margin:7px 0">
+<button id="vdnormal">IMPORTAR NORMAL</button>
+<button id="vdreverse">INVERTIDO</button>
+</div>
 
-let color=n===0?
-"#15803d":
-RED.includes(n)?
-"#b91c1c":
-"#20252e";
+<div id="vdhistory"></div>
 
-html+=`
-<button class="num"
-data-number="${n}"
-style="background:${color}">
-${n}
-</button>`;
+<div id="vdkeys"
+style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0">
+</div>
 
+<div style="display:flex;gap:5px;flex-wrap:wrap">
+<button id="vdundo">APAGAR ULTIMO</button>
+<button id="vdcopy">COPIAR</button>
+<button id="vdclear">LIMPAR</button>
+</div>
+
+<div id="vdresult"></div>
+<div id="vdrank"></div>
+<div id="vdpatterns"></div>
+<div id="vdstats"></div>
+<div id="vdlog"></div>
+`;
+
+const $=s=>panel.querySelector("#"+s);
+
+const red=new Set([
+1,3,5,7,9,12,14,16,18,
+19,21,23,25,27,30,32,34,36
+]);
+
+const color=n=>
+n===0?"#15803d":
+red.has(n)?"#b91c1c":"#273449";
+
+function ball(n){
+return `<span style="
+display:inline-flex;
+justify-content:center;
+align-items:center;
+background:${color(n)};
+color:white;
+width:29px;height:29px;
+border-radius:5px;
+margin:2px;font-weight:bold
+">${n}</span>`;
 }
 
-$("vKeyboard").innerHTML=html;
-
-$("vKeyboard")
-.querySelectorAll("[data-number]")
-.forEach(btn=>{
-
-btn.onclick=()=>{
-
-H.push(Number(btn.dataset.number));
-
-save();
-
-render();
-
-};
-
-});
-
-}
-
-function drawTimeline(block,state){
-
-let signal=state.active||state.lastResult;
-
-let html="";
-
-for(let i=0;i<14;i++){
-
-let n=block[i];
-
-let bg=n===undefined?
-"#192335":"#26354b";
-
-let label="";
-
-if(signal){
-
-let pos=signal.positions.indexOf(i);
-
-if(pos===0||pos===2){
-
-bg="#1d4ed8";
-label="T"+signal.a;
-
-}
-
-if(pos===1){
-
-bg="#a16207";
-label="T"+signal.b;
-
-}
-
-if(pos===3){
-
-label="T"+signal.b;
-
-bg=signal.status==="GREEN"?
-"#15803d":
-signal.status==="LOSS"?
-"#b91c1c":
-"#a16207";
-
-}
-
-}
-
-html+=`
-<div class="cell"
-style="background:${bg}">
-
-<span class="small">${i+1}</span>
-
-${n===undefined?"–":n}
-
-<span class="small">${label}</span>
-
-</div>`;
-
-}
-
-return `<div class="timeline">${html}</div>`;
-
+function save(){
+try{
+localStorage.setItem(ID,JSON.stringify(H));
+}catch(e){}
 }
 
 function render(){
 
-let blocks=[];
+save();
 
-for(let i=0;i<H.length;i+=14){
-blocks.push(H.slice(i,i+14));
-}
+$("vdhistory").innerHTML=`
+<p>HISTORICO: ${H.length} numeros</p>
+<div>${H.slice(-14).reverse().map(ball).join("")}</div>
+<small>Mais recente a esquerda</small>
+`;
 
-let states=blocks.map(simulate);
+let a=analyze(H);
+let sim=simulate(H);
 
-let G=0;
-let L=0;
-let seco=0;
-let vizinho=0;
-let greenBlocks=0;
-let failedBlocks=0;
-
-states.forEach(s=>{
-
-if(s.green)greenBlocks++;
-
-if(s.complete&&!s.green){
-failedBlocks++;
-}
-
-s.attempts.forEach(a=>{
-
-if(a.status==="GREEN"){
-
-G++;
-
-if(a.dry)seco++;
-else vizinho++;
-
-}else L++;
-
-});
-
-});
-
-let total=G+L;
-
-$("vStats").innerHTML=`
-
-<div class="card">
-
-<div style="display:grid;
-grid-template-columns:repeat(3,1fr);
-gap:6px">
-
-<div class="stat">
-GREEN
-<strong class="green">${G}</strong>
-</div>
-
-<div class="stat">
-LOSS
-<strong class="red">${L}</strong>
-</div>
-
-<div class="stat">
-ACERTOS
-<strong>${total?
-(G/total*100).toFixed(1):"0"}%</strong>
-</div>
-
-</div>
-
-<div style="margin-top:10px;
-line-height:1.7">
-
-NÚMEROS: <b>${H.length}</b><br>
-
-GREEN SECO: <b>${seco}</b> |
-VIZINHO: <b>${vizinho}</b><br>
-
-BLOCOS COM GREEN:
-<b class="green">${greenBlocks}</b><br>
-
-BLOCOS SEM GREEN:
-<b class="red">${failedBlocks}</b>
-
-</div>
-
-</div>`;
-
-let current=blocks.length?
-blocks[blocks.length-1]:[];
-
-let state=simulate(current);
-
-let blockNumber=blocks.length||1;
-
-let signal=state.active;
-
-let signalHTML="";
-
-if(state.green){
-
-signalHTML=`
-
-<div class="card"
-style="border:2px solid #16a34a;
+$("vdresult").innerHTML=`
+<div style="
+background:#1e293b;
+padding:12px;
+border-radius:8px;
+margin:10px 0;
 text-align:center">
-
-<div class="green"
-style="font-size:30px;font-weight:bold">
-GREEN
+<div>LEITURA EXPERIMENTAL</div>
+<h2 style="color:#38bdf8">
+${a.target===null?
+"AGUARDANDO CONFLUENCIA":
+"TERMINAL "+a.target}
+</h2>
+<div>
+${a.target===null?"":
+coverage(a.target).map(ball).join("")}
 </div>
-
-TERMINAL ${state.lastResult.b}<br>
-
-SAIU: ${state.lastResult.result}<br>
-
-${state.lastResult.dry?
-"ACERTO SECO":
-"ACERTO POR VIZINHO"}
-
-<div style="margin-top:10px">
-OBJETIVO DO BLOCO CONCLUÍDO
 </div>
+`;
 
-<div class="muted">
-${14-current.length} casas para o próximo bloco
+$("vdrank").innerHTML=`
+<h3>RANKING DOS TERMINAIS</h3>
+${(a.ranking||[]).map(r=>`
+<div style="display:flex;align-items:center;gap:6px;margin:5px 0">
+<b style="width:28px">T${r.t}</b>
+<div style="flex:1;background:#263244;height:17px;border-radius:3px">
+<div style="
+background:#0284c7;
+height:17px;
+width:${100*r.score/Math.max(1,a.ranking[0].score)}%;
+border-radius:3px"></div>
 </div>
-
-</div>`;
-
-}else if(signal){
-
-let remaining=
-signal.close+1-current.length;
-
-let entry=remaining===1;
-
-let color=entry?"#22c55e":"#facc15";
-
-signalHTML=`
-
-<div class="card"
-style="border:2px solid ${color};
-text-align:center">
-
-<div style="color:${color};
-font-size:21px;font-weight:bold">
-
-${entry?
-"MOMENTO DA ENTRADA":
-"FORMAÇÃO IDENTIFICADA"}
-
+<span>${r.score} pts / ${r.motors} M</span>
 </div>
+`).join("")}
+`;
 
-<div style="font-size:52px;
-font-weight:bold;color:${color};
-margin:10px 0">
-
-T${signal.b}
-
+$("vdpatterns").innerHTML=`
+<h3>FORMACOES ENCONTRADAS</h3>
+${a.signals.length?
+a.signals.slice().sort((x,y)=>y.w-x.w).map(s=>`
+<div style="
+padding:7px;
+margin:4px 0;
+background:#1e293b;
+border-left:3px solid #38bdf8">
+<b>T${s.t} - ${s.motor}</b>
+<br>${s.description}
+<br><small>Peso: ${s.w}</small>
 </div>
+`).join(""):
+"Nenhuma formacao encontrada"}
+`;
 
-<div style="font-size:18px">
+let total=sim.green+sim.loss;
+let rate=total?100*sim.green/total:0;
 
-T${signal.a} →
-T${signal.b} →
-T${signal.a} →
-<b style="color:${color}">
-T${signal.b}
-</b>
-
+$("vdstats").innerHTML=`
+<h3>SIMULACAO HISTORICA</h3>
+<div style="display:flex;justify-content:space-around;background:#1e293b;padding:10px;border-radius:8px">
+<div style="color:#4ade80">
+GREEN<br><b>${sim.green}</b>
 </div>
-
-<div style="margin-top:10px">
-
-FORMAÇÃO:
-${signal.numbers.join(" → ")}
-
+<div style="color:#f87171">
+LOSS<br><b>${sim.loss}</b>
 </div>
-
-<div style="margin-top:8px">
-
-ALTERNÂNCIA:
-${signal.step} EM ${signal.step}
-
+<div>
+ACERTO<br><b>${rate.toFixed(2)}%</b>
 </div>
-
-<div style="margin-top:8px">
-
-ENTRADA NA CASA:
-<b>${signal.close+1}/14</b>
-
 </div>
+<p style="color:#94a3b8;font-size:12px">
+Resultado retrospectivo. Nao comprova vantagem futura.
+</p>
+`;
 
-<div style="font-size:20px;
-font-weight:bold;
-margin:12px 0;color:${color}">
-
-${entry?
-"PRÓXIMO GIRO":
-"FALTAM "+remaining+" GIROS"}
-
-</div>
-
-<div class="muted">
-TERMINAL + 1 VIZINHO DE CADA LADO
-</div>
-
-<div style="margin-top:10px;
-font-size:18px;
-line-height:1.7">
-
-${coverage(signal.b).join(" • ")}
-
-</div>
-
-</div>`;
-
-}else{
-
-signalHTML=`
-
-<div class="card"
-style="text-align:center;
-border:2px solid #334155">
-
-<div class="yellow"
-style="font-size:20px;font-weight:bold">
-
-${state.complete?
-"BLOCO ENCERRADO":
-"AGUARDANDO ALTERNÂNCIA"}
-
-</div>
-
-<div style="margin:10px 0">
-
-${state.complete?
-"PRÓXIMO NÚMERO ABRE NOVO BLOCO":
-"MONITORANDO O MOMENTO"}
-
-</div>
-
-<div class="muted">
-
-1 EM 1 • 2 EM 2 • 3 EM 3
-
-</div>
-
-</div>`;
-
-}
-
-$("vSignal").innerHTML=signalHTML;
-
-$("vCurrent").innerHTML=`
-
-<div class="card">
-
-<div style="display:flex;
-justify-content:space-between">
-
-<b>BLOCO ATUAL ${blockNumber}</b>
-
-<b>${current.length}/14</b>
-
-</div>
-
-${drawTimeline(current,state)}
-
-<div class="muted">
-${state.green?
-"GREEN CONCLUÍDO":
-state.complete?
-"BLOCO FINALIZADO":
-"CASAS RESTANTES: "+(14-current.length)}
-</div>
-
-</div>`;
-
-let html="";
-
-for(let i=blocks.length-1;i>=0;i--){
-
-let b=blocks[i];
-let s=states[i];
-
-let status=s.green?
-"GREEN":
-s.complete?
-"SEM GREEN":
-"EM ANDAMENTO";
-
-let color=s.green?
-"#4ade80":
-s.complete?
-"#fb7185":
-"#facc15";
-
-let logs=s.attempts.map(a=>`
-
-<div style="padding:8px 0;
-border-bottom:1px solid #293a52">
-
-<div style="display:flex;
-justify-content:space-between">
-
-<b>T${a.a} → T${a.b} →
-T${a.a} → T${a.b}</b>
-
-<b style="color:${a.status==="GREEN"?
-"#4ade80":"#fb7185"}">
-
-${a.status}
-
-</b>
-
-</div>
-
-<div class="muted"
-style="margin-top:5px">
-
-${a.step} EM ${a.step} |
-CASA ${a.close+1} |
-SAIU ${a.result}
-
-</div>
-
-</div>`).join("");
-
-html+=`
-
-<div class="card">
-
-<div style="display:flex;
-justify-content:space-between">
-
-<b>LINHA ${i+1} — ${b.length}/14</b>
-
-<b style="color:${color}">
-${status}
-</b>
-
-</div>
-
-${drawTimeline(b,s)}
-
-${logs}
-
-</div>`;
-
-}
-
-$("vHistory").innerHTML=`
-
+$("vdlog").innerHTML=`
 <h3>LINHA DO TEMPO</h3>
-
-${html||"Nenhum número inserido."}
-
+${sim.log.slice(-30).reverse().map(r=>`
+<div style="padding:5px;border-bottom:1px solid #334155">
+Giro ${r.giro} |
+T${r.t} |
+Saiu ${r.n} |
+<b style="color:${r.hit?"#4ade80":"#f87171"}">
+${r.hit?"GREEN":"LOSS"}
+</b>
+</div>
+`).join("")}
 `;
 
 }
 
-$("vClose").onclick=()=>{
+for(let n=0;n<=36;n++){
 
-save();
+let b=document.createElement("button");
 
-panel.remove();
+b.textContent=n;
 
-};
+b.style.cssText=`
+background:${color(n)};
+color:white;
+height:34px;
+border:1px solid #475569;
+border-radius:5px;
+font-weight:bold;
+`;
 
-$("vUndo").onclick=()=>{
-
-H.pop();
-
-save();
-
+b.onclick=()=>{
+H.push(n);
 render();
-
 };
 
-$("vReset").onclick=()=>{
-
-if(!confirm("Zerar todo o histórico?"))return;
-
-H=[];
-
-save();
-
-render();
-
-};
-
-$("vCopy").onclick=()=>{
-
-let value=H.slice().reverse().join(" ");
-
-if(navigator.clipboard){
-
-navigator.clipboard.writeText(value)
-.catch(()=>prompt("COPIAR HISTÓRICO",value));
-
-}else{
-
-prompt("COPIAR HISTÓRICO",value);
+$("vdkeys").appendChild(b);
 
 }
 
+function importHistory(reverse){
+
+let nums=($("vdimport").value.match(/-?\d+/g)||[])
+.map(Number)
+.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
+
+if(reverse)nums.reverse();
+
+if(!nums.length)return;
+
+H=nums;
+$("vdimport").value="";
+render();
+
+}
+
+$("vdnormal").onclick=()=>importHistory(false);
+$("vdreverse").onclick=()=>importHistory(true);
+
+$("vdundo").onclick=()=>{
+H.pop();
+render();
 };
 
-keyboard();
+$("vdclear").onclick=()=>{
+if(confirm("Limpar todo o historico?")){
+H=[];
+render();
+}
+};
+
+$("vdcopy").onclick=()=>{
+let txt=H.slice().reverse().join(" ");
+if(navigator.clipboard){
+navigator.clipboard.writeText(txt).catch(()=>prompt("Copie:",txt));
+}else{
+prompt("Copie:",txt);
+}
+};
+
+$("vdclose").onclick=()=>panel.remove();
+
+panel.querySelectorAll("button").forEach(b=>{
+b.style.cursor="pointer";
+});
 
 render();
 
