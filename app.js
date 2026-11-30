@@ -1,6 +1,6 @@
 
 javascript:(()=>{
-const ID="VITORIA_DINAMICA_V31";
+const ID="VITORIA_DINAMICA_V32";
 
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
@@ -10,10 +10,10 @@ return;
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
 const mod=(n,m)=>((n%m)+m)%m;
+const range=n=>Array.from({length:n},(_,i)=>i);
+const POS=range(37).map(n=>W.indexOf(n));
 
-const POS=Array.from({length:37},(_,n)=>W.indexOf(n));
-
-const GEO=Array.from({length:37},(_,n)=>
+const GEO=range(37).map(n=>
 [-2,-1,0,1,2].map(d=>({
 n:W[mod(POS[n]+d,37)],
 d,
@@ -28,28 +28,33 @@ const offsets=(n,t)=>
 GEO[n].filter(x=>x.t===t).map(x=>x.d);
 
 const common=nums=>
-Array.from({length:10},(_,t)=>t)
-.filter(t=>nums.every(n=>has(n,t)));
+range(10).filter(t=>nums.every(n=>has(n,t)));
 
 const shared=(a,b)=>
 TS[a].filter(t=>has(b,t));
 
+const covered=(n,t,r)=>
+GEO[n].some(x=>Math.abs(x.d)<=r&&x.t===t);
+
 const names={
 REP:"REPETICAO",
-ALT:"ALTERNANCIA - 6 CASA",
+ALT:"ALTERNANCIA DE DOIS TERMINAIS",
 BLO:"DUPLAS E BLOCOS",
 RET:"QUEBRA E RETORNO",
 DIR:"SUBIDA E DESCIDA",
-HIS:"REPETICAO HISTORICA",
-SEQ:"DESLOCAMENTO"
+HIS:"HISTORICO",
+SEQ:"DESLOCAMENTO",
+TRE:"TENDENCIA DOS 14 GIROS"
 };
 
 let H=[];
 let mode="AUTO";
+let useTrend=true;
 
 try{
 H=JSON.parse(
 localStorage.getItem(ID)||
+localStorage.getItem("VITORIA_DINAMICA_V31")||
 localStorage.getItem("VITORIA_DINAMICA_V3")||
 localStorage.getItem("VITORIA_DINAMICA_V2")||
 localStorage.getItem("VITORIA_DINAMICA")||
@@ -63,14 +68,63 @@ H=H.filter(n=>
 Number.isInteger(n)&&n>=0&&n<=36
 );
 
-/* =================================
-   MOTORES
-================================= */
+/* TENDENCIA EXCLUSIVA DOS ULTIMOS 14 */
 
-function analyze(h,selected="AUTO"){
+function trend(h){
+
+const recent=h.slice(-14);
+const L=recent.length;
+
+let ranking=range(10).map(t=>{
+
+let dry=recent.filter(n=>n%10===t).length;
+
+let one=recent.filter(n=>
+covered(n,t,1)).length;
+
+let two=recent.filter(n=>
+covered(n,t,2)).length;
+
+let p0=W.filter(n=>n%10===t).length/37;
+
+let p1=W.filter(n=>
+covered(n,t,1)).length/37;
+
+let p2=W.filter(n=>
+covered(n,t,2)).length/37;
+
+let score=
+(dry-L*p0)*3+
+(one-L*p1)*2+
+(two-L*p2);
+
+return{
+t,dry,one,two,score
+};
+
+}).sort((a,b)=>
+b.score-a.score||
+b.dry-a.dry||
+b.one-a.one||
+b.two-a.two||
+a.t-b.t
+);
+
+return{
+recent,
+ranking,
+top:L===14?ranking.slice(0,2):[]
+};
+
+}
+
+/* MOTORES DE ANALISE */
+
+function analyze(h,selected="AUTO",adjust=true){
 
 const L=h.length;
 const signals=[];
+const tr=trend(h);
 
 function add(t,w,m,desc,nums,terms,ref=[],dir=[],extra={}){
 
@@ -84,17 +138,7 @@ t,w,m,desc,nums,terms,ref,dir,...extra
 
 }
 
-if(L<4)return{
-target:null,
-signals:[],
-ranking:[],
-best:[],
-tied:[]
-};
-
-/* =================================
-   MOTOR 1 - REPETICAO
-================================= */
+/* MOTOR 1 - REPETICAO */
 
 for(let t=0;t<10;t++){
 
@@ -121,41 +165,11 @@ nums.map(()=>t)
 
 }
 
-/* =================================
-   MOTOR 2 - ALTERNANCIA FIXA
-   CINCO CASAS + FECHAMENTO NA SEXTA
-================================= */
+/* MOTOR 2 - ALTERNANCIA ABABA > B */
 
 if(L>=5){
 
-const nums=h.slice(-5);
-
-const templates=[
-{
-name:"SIMPLES ABABAB",
-pat:[0,1,0,1,0,1],
-weight:7
-},
-{
-name:"DUPLAS AABBAA",
-pat:[0,0,1,1,0,0],
-weight:7
-},
-{
-name:"TRINCAS AAABBB",
-pat:[0,0,0,1,1,1],
-weight:7
-},
-{
-name:"CICLO ABCABC",
-pat:[0,1,2,0,1,2],
-weight:8
-}
-];
-
-for(let template of templates){
-
-let distinct=Math.max(...template.pat)+1;
+let nums=h.slice(-5);
 
 for(let a=0;a<10;a++){
 
@@ -163,53 +177,38 @@ for(let b=0;b<10;b++){
 
 if(a===b)continue;
 
-let options=distinct===3?
-Array.from({length:10},(_,i)=>i)
-.filter(c=>c!==a&&c!==b):
-[null];
+let pat=[a,b,a,b,a];
 
-for(let c of options){
-
-let values=[a,b,c];
-
-let pattern=template.pat.map(i=>values[i]);
-
-let first5=pattern.slice(0,5);
-
-if(!first5.every((t,i)=>has(nums[i],t))){
+if(!pat.every((t,i)=>has(nums[i],t))){
 continue;
 }
 
-let target=pattern[5];
-
-let direct=first5.reduce(
+let direct=pat.reduce(
 (s,t,i)=>s+(nums[i]%10===t?1:0),
 0
 );
 
-let distance=first5.reduce((s,t,i)=>
-s+Math.min(
+let distance=pat.reduce(
+(s,t,i)=>s+Math.min(
 ...offsets(nums[i],t).map(Math.abs)
-),0);
+),0
+);
 
-let weight=
-template.weight+
-direct*0.3-
-distance*0.1;
+let weight=7+direct*0.3-distance*0.1;
 
 add(
-target,
+b,
 weight,
 "ALT",
-template.name+" | FECHAMENTO NA 6 CASA",
+`T${a} T${b} T${a} T${b} T${a} > T${b}`,
 nums,
-first5,
+pat,
 [],
 [],
 {
 sixth:true,
-pattern,
-expectedOffset:null
+pair:[a,b],
+pattern:[a,b,a,b,a,b]
 }
 );
 
@@ -219,91 +218,7 @@ expectedOffset:null
 
 }
 
-}
-
-/* ALTERNANCIA FISICA NA SEXTA CASA */
-
-const physical=[
-{
-name:"SEGUNDO VIZINHO ALTERNADO",
-pat:[-2,2,-2,2,-2,2]
-},
-{
-name:"SEGUNDO VIZINHO INVERSO",
-pat:[2,-2,2,-2,2,-2]
-},
-{
-name:"PRIMEIRO VIZINHO ALTERNADO",
-pat:[-1,1,-1,1,-1,1]
-},
-{
-name:"PRIMEIRO VIZINHO INVERSO",
-pat:[1,-1,1,-1,1,-1]
-},
-{
-name:"SUBIDA E DESCIDA DE DUAS CASAS",
-pat:[-2,0,2,0,-2,0]
-},
-{
-name:"DESCIDA E SUBIDA DE DUAS CASAS",
-pat:[2,0,-2,0,2,0]
-},
-{
-name:"SUBIDA E DESCIDA DE UMA CASA",
-pat:[-1,0,1,0,-1,0]
-},
-{
-name:"DESCIDA E SUBIDA DE UMA CASA",
-pat:[1,0,-1,0,1,0]
-},
-{
-name:"SUBIDA CONTINUA COM RETORNO",
-pat:[-2,-1,0,1,2,1]
-},
-{
-name:"DESCIDA CONTINUA COM RETORNO",
-pat:[2,1,0,-1,-2,-1]
-}
-];
-
-for(let t=0;t<10;t++){
-
-for(let p of physical){
-
-let first5=p.pat.slice(0,5);
-
-if(!first5.every((d,i)=>
-offsets(nums[i],t).includes(d)
-)){
-continue;
-}
-
-add(
-t,
-9,
-"ALT",
-p.name+" | FECHAMENTO NA 6 CASA",
-nums,
-nums.map(()=>t),
-[],
-first5,
-{
-sixth:true,
-pattern:Array(6).fill(t),
-expectedOffset:p.pat[5]
-}
-);
-
-}
-
-}
-
-}
-
-/* =================================
-   MOTOR 3 - BLOCOS
-   FORMACOES NAO FIXADAS EM SEIS
-================================= */
+/* MOTOR 3 - DUPLAS E BLOCOS */
 
 for(let t=0;t<10;t++){
 
@@ -390,9 +305,7 @@ pat
 
 }
 
-/* =================================
-   MOTOR 4 - QUEBRA E RETORNO
-================================= */
+/* MOTOR 4 - QUEBRA E RETORNO */
 
 for(let t=0;t<10;t++){
 
@@ -441,23 +354,32 @@ pat
 
 }
 
-/* =================================
-   MOTOR 5 - DIRECAO CONTINUA
-================================= */
+/* MOTOR 5 - DIRECAO FISICA */
 
 const paths=[
 [-2,-1,0,1,2],
-[2,1,0,-1,-2]
+[2,1,0,-1,-2],
+[-2,0,2,0,-2,0],
+[2,0,-2,0,2,0],
+[-2,2,-2,2,-2,2],
+[2,-2,2,-2,2,-2],
+[-1,1,-1,1,-1,1],
+[1,-1,1,-1,1,-1],
+[-1,0,1,0,-1,0],
+[1,0,-1,0,1,0],
+[-2,-1,0,1,2,1],
+[2,1,0,-1,-2,-1]
 ];
 
 for(let t=0;t<10;t++){
 
 for(let path of paths){
 
-for(let step=1;step<=3;step++){
+let steps=path.length===6?[1]:[1,2,3];
+
+for(let step of steps){
 
 let len=path.length;
-
 let nums=[];
 let dirs=[];
 let ok=true;
@@ -495,7 +417,8 @@ nums.map(()=>t),
 [],
 dirs,
 {
-expectedOffset:path[len-1]
+expectedOffset:path[len-1],
+sixth:len===6
 }
 );
 
@@ -507,9 +430,7 @@ expectedOffset:path[len-1]
 
 }
 
-/* =================================
-   MOTOR 6 - HISTORICO
-================================= */
+/* MOTOR 6 - COMPARACAO HISTORICA */
 
 for(let lag=5;lag<=Math.min(70,L-1);lag++){
 
@@ -557,9 +478,7 @@ ref
 
 }
 
-/* =================================
-   MOTOR 7 - DESLOCAMENTO
-================================= */
+/* MOTOR 7 - DESLOCAMENTO */
 
 for(let size=1;size<=3;size++){
 
@@ -585,7 +504,7 @@ add(
 target,
 size+3,
 "SEQ",
-`${direction>0?"SUBIDA":"DESCIDA"} de terminais / bloco ${size}`,
+`${direction>0?"SUBIDA":"DESCIDA"} / bloco ${size}`,
 nums,
 pat
 );
@@ -598,15 +517,30 @@ pat
 
 }
 
-/* =================================
-   CONSOLIDACAO
-   SEM CONFLUENCIA OBRIGATORIA
-================================= */
+/* MOTOR 8 - TENDENCIA INDIVIDUAL */
 
-let unique=Array.from(
-{length:10},
-()=>({})
+if(selected==="TRE"&&tr.top.length){
+
+for(let i=0;i<tr.top.length;i++){
+
+let r=tr.top[i];
+
+add(
+r.t,
+i===0?6:4,
+"TRE",
+`${i+1} lugar nos ultimos 14 giros`,
+tr.recent,
+tr.recent.map(n=>has(n,r.t)?r.t:null)
 );
+
+}
+
+}
+
+/* CONSOLIDACAO DOS MOTORES */
+
+let unique=range(10).map(()=>({}));
 
 for(let s of signals){
 
@@ -618,20 +552,38 @@ unique[s.t][s.m]=s;
 
 }
 
-let ranking=unique.map((m,t)=>({
+let ranking=unique.map((m,t)=>{
 
+let patterns=Object.values(m)
+.sort((a,b)=>b.w-a.w);
+
+let base=patterns.reduce(
+(s,p)=>s+p.w,0
+);
+
+let trendPosition=tr.top.findIndex(r=>r.t===t);
+
+let bonus=0;
+
+if(adjust&&base>0&&selected!=="TRE"){
+
+if(trendPosition===0)bonus=2;
+
+if(trendPosition===1)bonus=1;
+
+}
+
+return{
 t,
+base,
+bonus,
+score:base+bonus,
+motors:patterns.length,
+patterns,
+trendPosition
+};
 
-score:Object.values(m).reduce(
-(a,b)=>a+b.w,0
-),
-
-motors:Object.keys(m).length,
-
-patterns:Object.values(m)
-.sort((a,b)=>b.w-a.w)
-
-})).sort((a,b)=>
+}).sort((a,b)=>
 b.score-a.score||
 b.motors-a.motors||
 a.t-b.t
@@ -655,16 +607,15 @@ target,
 signals,
 ranking,
 best:first.patterns,
-tied:tied.map(r=>r.t)
+tied:tied.map(r=>r.t),
+trend:tr
 };
 
 }
 
-/* =================================
-   GEOMETRIA DE 25 NUMEROS
-================================= */
+/* GEOMETRIA DE 25 NUMEROS */
 
-function build25(h,a){
+function build25(a){
 
 if(a.target===null)return{
 centers:[],
@@ -696,19 +647,16 @@ let bestCenters=[];
 
 for(let start=0;start<37;start++){
 
-let order=Array.from(
-{length:37},
-(_,i)=>W[mod(start+i,37)]
+let order=range(37).map(i=>
+W[mod(start+i,37)]
 );
 
-let dp=Array.from(
-{length:38},
-()=>Array(6).fill(-Infinity)
+let dp=range(38).map(()=>
+Array(6).fill(-Infinity)
 );
 
-let choice=Array.from(
-{length:38},
-()=>Array(6).fill(null)
+let choice=range(38).map(()=>
+Array(6).fill(null)
 );
 
 dp[0][0]=0;
@@ -738,8 +686,7 @@ let center=group[2];
 let value=
 score[center]+
 group.reduce(
-(s,n)=>s+score[n]*0.25,
-0
+(s,n)=>s+score[n]*0.25,0
 );
 
 let v=dp[i][k]+value;
@@ -763,7 +710,6 @@ i,k,take:true,center
 if(dp[37][5]>bestScore){
 
 let centers=[];
-
 let i=37,k=5;
 
 while(i>0){
@@ -772,9 +718,7 @@ let p=choice[i][k];
 
 if(!p)break;
 
-if(p.take){
-centers.unshift(p.center);
-}
+if(p.take)centers.unshift(p.center);
 
 i=p.i;
 k=p.k;
@@ -817,27 +761,24 @@ groups
 
 }
 
-/* =================================
-   SIMULACAO SEM OLHAR O FUTURO
-================================= */
+/* CACHE */
 
 let cache=new Map();
 
-function evaluate(h,selected){
+function evaluate(h,selected,adjust){
 
-let key=selected+":"+h.join(",");
+let key=
+selected+":"+adjust+":"+h.join(",");
 
-if(cache.has(key)){
-return cache.get(key);
-}
+if(cache.has(key))return cache.get(key);
 
-let a=analyze(h,selected);
+let a=analyze(h,selected,adjust);
 
-let g=build25(h,a);
+let g=build25(a);
 
 let result={...a,...g};
 
-if(cache.size>3000)cache.clear();
+if(cache.size>6000)cache.clear();
 
 cache.set(key,result);
 
@@ -845,29 +786,37 @@ return result;
 
 }
 
-function simulate(h,selected){
+/* SIMULACAO CRONOLOGICA */
+
+function simulate(h,selected,adjust){
 
 let log=[];
 
-let dryGreen=0,dryLoss=0;
-
-let oneGreen=0,oneLoss=0;
-
-let twoGreen=0,twoLoss=0;
-
-let g25=0,l25=0;
-
-let altGreen=0,altLoss=0;
+let stats={
+dry:[0,0],
+one:[0,0],
+two:[0,0],
+g25:[0,0],
+alt:[0,0],
+physical:[0,0],
+match:[0,0],
+outside:[0,0]
+};
 
 let skipped=0;
 
-let expected25=0;
+function count(key,hit){
 
-for(let i=4;i<h.length;i++){
+stats[key][hit?0:1]++;
+
+}
+
+for(let i=14;i<h.length;i++){
 
 let a=evaluate(
 h.slice(0,i),
-selected
+selected,
+adjust
 );
 
 if(a.target===null){
@@ -878,54 +827,62 @@ continue;
 }
 
 let n=h[i];
-
 let t=a.target;
 
 let dry=n%10===t;
 
-let one=GEO[n].some(x=>
-Math.abs(x.d)<=1&&x.t===t
-);
+let one=covered(n,t,1);
 
-let two=has(n,t);
+let two=covered(n,t,2);
 
 let hit25=a.numbers.includes(n);
 
-dry?dryGreen++:dryLoss++;
+let match=a.trend.top.some(r=>r.t===t);
 
-one?oneGreen++:oneLoss++;
-
-two?twoGreen++:twoLoss++;
+count("dry",dry);
+count("one",one);
+count("two",two);
 
 if(a.numbers.length===25){
 
-hit25?g25++:l25++;
+count("g25",hit25);
 
-expected25+=25/37;
+count(match?"match":"outside",hit25);
 
 }
 
-let alt=a.best.find(s=>s.sixth);
+let alt=a.best.find(s=>s.m==="ALT");
+
+let physical=a.best.find(s=>
+s.m==="DIR"&&s.sixth
+);
 
 let altHit=null;
+let physicalHit=null;
 
 if(alt){
 
-altHit=alt.expectedOffset!==null&&
-alt.expectedOffset!==undefined?
+altHit=has(n,t);
 
-offsets(n,t).includes(alt.expectedOffset):
+count("alt",altHit);
 
-has(n,t);
+}
 
-altHit?altGreen++:altLoss++;
+if(physical){
+
+physicalHit=offsets(n,t)
+.includes(physical.expectedOffset);
+
+count("physical",physicalHit);
 
 }
 
 log.push({
 giro:i+1,
 n,t,dry,one,two,hit25,
-altHit,
+altHit,physicalHit,
+match,
+trend:a.trend.top,
 patterns:a.best,
 centers:a.centers,
 numbers:a.numbers
@@ -934,21 +891,12 @@ numbers:a.numbers
 }
 
 return{
-log,
-dryGreen,dryLoss,
-oneGreen,oneLoss,
-twoGreen,twoLoss,
-g25,l25,
-altGreen,altLoss,
-skipped,
-expected25
+stats,log,skipped
 };
 
 }
 
-/* =================================
-   INTERFACE
-================================= */
+/* INTERFACE */
 
 const panel=document.createElement("div");
 
@@ -976,12 +924,12 @@ document.body.appendChild(panel);
 
 panel.innerHTML=`
 
-<div style="
-display:flex;
-justify-content:space-between">
+<div style="display:flex;justify-content:space-between">
 
 <b style="color:#38bdf8;font-size:18px">
-VITORIA DINAMICA V3.1
+
+VITORIA DINAMICA V3.2
+
 </b>
 
 <button id="close">X</button>
@@ -993,12 +941,7 @@ VITORIA DINAMICA V3.1
 <summary>IMPORTAR HISTORICO</summary>
 
 <textarea id="import"
-style="
-width:100%;
-height:70px;
-background:#1e293b;
-color:white;
-box-sizing:border-box"
+style="width:100%;height:70px;background:#1e293b;color:white;box-sizing:border-box"
 placeholder="Cole o historico"></textarea>
 
 <button id="normal">NORMAL</button>
@@ -1008,6 +951,8 @@ placeholder="Cole o historico"></textarea>
 </details>
 
 <div id="history"></div>
+
+<div id="trend"></div>
 
 <select id="mode" style="
 width:100%;
@@ -1020,7 +965,7 @@ margin:8px 0">
 
 <option value="REP">REPETICAO</option>
 
-<option value="ALT">ALTERNANCIA - 6 CASA</option>
+<option value="ALT">ALTERNANCIA ABABAB</option>
 
 <option value="BLO">DUPLAS E BLOCOS</option>
 
@@ -1032,7 +977,17 @@ margin:8px 0">
 
 <option value="SEQ">DESLOCAMENTO</option>
 
+<option value="TRE">TENDENCIA 14 GIROS</option>
+
 </select>
+
+<label style="display:block;margin:8px 0">
+
+<input type="checkbox" id="adjust" checked>
+
+CRUZAR PADRAO COM TENDENCIA
+
+</label>
 
 <div id="current"></div>
 
@@ -1043,10 +998,7 @@ gap:4px;
 margin:8px 0">
 </div>
 
-<div style="
-display:flex;
-gap:4px;
-flex-wrap:wrap">
+<div style="display:flex;gap:4px;flex-wrap:wrap">
 
 <button id="undo">APAGAR ULTIMO</button>
 
@@ -1104,8 +1056,7 @@ return `<span style="
 display:inline-flex;
 align-items:center;
 justify-content:center;
-width:29px;
-height:30px;
+width:29px;height:30px;
 margin:2px;
 background:${color(n)};
 border:${center?"2px solid #38bdf8":"1px solid #475569"};
@@ -1125,8 +1076,7 @@ let cells=s.nums.map((n,i)=>{
 
 let term=s.terms[i];
 
-let arr=Array.isArray(term)?
-term:[term];
+let arr=Array.isArray(term)?term:[term];
 
 let valid=arr.filter(x=>
 x!==null&&x!==undefined
@@ -1135,19 +1085,15 @@ x!==null&&x!==undefined
 let bg=valid.length?
 palette[valid[0]]:"#334155";
 
-let directions=valid.flatMap(t=>
-offsets(n,t)
-);
-
-let ds=[...new Set(directions)];
+let ds=[...new Set(
+valid.flatMap(t=>offsets(n,t))
+)];
 
 return `<div style="
 min-width:34px;
 text-align:center">
 
-${s.sixth?
-`<small>${i+1} CASA</small>`:
-""}
+${s.sixth?`<small>${i+1} CASA</small>`:""}
 
 ${ball(n)}
 
@@ -1163,10 +1109,7 @@ valid.map(x=>"T"+x).join("/"):
 
 </div>
 
-<div style="
-font-size:10px;
-color:#94a3b8;
-margin-top:3px">
+<div style="font-size:10px;color:#94a3b8">
 
 ${s.dir.length?
 (s.dir[i]>0?"+":"")+s.dir[i]:
@@ -1174,14 +1117,9 @@ ds.map(d=>d>0?"+"+d:d).join("/")}
 
 </div>
 
-${s.ref.length?`
-<div style="
-color:#fbbf24;
-font-size:12px">
-
-${s.ref[i]}
-
-</div>`:""}
+${s.ref.length?
+`<div style="color:#fbbf24">${s.ref[i]}</div>`:
+""}
 
 </div>`;
 
@@ -1194,14 +1132,14 @@ cells+=`
 <div style="
 min-width:38px;
 text-align:center;
-border:1px dashed #4ade80;
+border:1px dashed #38bdf8;
 border-radius:5px;
 padding:2px">
 
 <small>6 CASA</small>
 
 <div style="
-background:#15803d;
+background:#0369a1;
 padding:8px;
 margin:3px 0;
 border-radius:4px">
@@ -1214,12 +1152,8 @@ border-radius:4px">
 
 <div style="font-size:10px">
 
-${s.expectedOffset!==null&&
-s.expectedOffset!==undefined?
-
-(s.expectedOffset>0?"+":"")+
-s.expectedOffset:
-
+${s.expectedOffset!==undefined?
+(s.expectedOffset>0?"+":"")+s.expectedOffset:
 "FECHAR"}
 
 </div>
@@ -1264,11 +1198,7 @@ ${s.ref.length?
 
 <div style="margin-top:5px">
 
-${s.sixth?
-"Fechamento simulado":
-"Terminal analisado"}:
-
-<b>T${s.t}</b>
+Terminal analisado: <b>T${s.t}</b>
 
 </div>
 
@@ -1293,8 +1223,9 @@ ${g.map((n,i)=>ball(n,i===2)).join("")}
 
 }
 
-function stat(label,g,l){
+function stat(label,pair){
 
+let [g,l]=pair;
 let total=g+l;
 
 return `<div style="
@@ -1310,13 +1241,9 @@ display:flex;
 justify-content:space-between;
 margin-top:5px">
 
-<span style="color:#4ade80">
-GREEN ${g}
-</span>
+<span style="color:#4ade80">GREEN ${g}</span>
 
-<span style="color:#f87171">
-LOSS ${l}
-</span>
+<span style="color:#f87171">LOSS ${l}</span>
 
 <b>
 
@@ -1346,10 +1273,7 @@ ${hit?"GREEN":"LOSS"}
 function save(){
 
 try{
-localStorage.setItem(
-ID,
-JSON.stringify(H)
-);
+localStorage.setItem(ID,JSON.stringify(H));
 }catch(e){}
 
 }
@@ -1358,9 +1282,13 @@ function render(){
 
 save();
 
-let a=evaluate(H,mode);
+let a=evaluate(H,mode,useTrend);
 
-let sim=simulate(H,mode);
+let sim=simulate(H,mode,useTrend);
+
+let base=simulate(H,mode,false);
+
+let adjusted=simulate(H,mode,true);
 
 $("history").innerHTML=`
 
@@ -1376,6 +1304,66 @@ ${H.slice(-14).reverse()
 <small>Mais recente a esquerda</small>
 
 `;
+
+$("trend").innerHTML=`
+
+<div style="
+background:#172334;
+border:1px solid #475569;
+padding:10px;
+border-radius:8px;
+margin:8px 0">
+
+<b style="color:#38bdf8">
+
+TENDENCIA - ULTIMOS 14 GIROS
+
+</b>
+
+${a.trend.top.length?
+
+a.trend.top.map((r,i)=>`
+
+<div style="
+background:#1e293b;
+padding:8px;
+margin-top:6px;
+border-radius:5px">
+
+<b style="color:#7dd3fc;font-size:18px">
+
+${i+1} - T${r.t}
+
+</b>
+
+<div style="
+display:flex;
+justify-content:space-between;
+margin-top:6px">
+
+<span>SECO: ${r.dry}/14</span>
+
+<span>V1: ${r.one}/14</span>
+
+<span>V2: ${r.two}/14</span>
+
+</div>
+
+<small>Indice ajustado: ${r.score.toFixed(2)}</small>
+
+</div>
+
+`).join(""):
+
+`<p>Aguardando 14 resultados: ${Math.min(H.length,14)}/14</p>`
+
+}
+
+</div>
+
+`;
+
+let match=a.trend.top.some(r=>r.t===a.target);
 
 $("current").innerHTML=`
 
@@ -1401,17 +1389,26 @@ ${a.signals.length?
 "Formacoes concorrentes.":
 "Aguardando formacao."}
 
-</small>`
+</small>`:
 
-:
-
-`<h2 style="
-text-align:center;
-color:#7dd3fc">
+`<h2 style="text-align:center;color:#7dd3fc">
 
 TERMINAL T${a.target}
 
 </h2>
+
+<div style="
+text-align:center;
+color:${match?"#4ade80":"#fbbf24"};
+margin:8px 0">
+
+${!a.trend.top.length?
+"TENDENCIA AINDA INDISPONIVEL":
+match?
+"COINCIDE COM A TENDENCIA":
+"FORA DA TENDENCIA"}
+
+</div>
 
 <b>TERMINAL SECO</b>
 
@@ -1426,9 +1423,7 @@ ${W.filter(n=>n%10===a.target)
 
 <b>COBERTURA SIMULADA - 25 NUMEROS</b>
 
-<div style="
-text-align:center;
-margin:8px 0">
+<div style="text-align:center;margin:8px 0">
 
 ${a.centers.map(n=>ball(n,true)).join("")}
 
@@ -1438,10 +1433,7 @@ ${a.centers.map(n=>ball(n,true)).join("")}
 
 ${groupView(a.groups)}
 
-<div style="
-text-align:center;
-margin-top:8px;
-color:#7dd3fc">
+<div style="text-align:center;color:#7dd3fc">
 
 ${a.numbers.length} numeros distintos
 
@@ -1449,8 +1441,7 @@ ${a.numbers.length} numeros distintos
 
 }
 
-${a.best.slice(0,3)
-.map(formation).join("")}
+${a.best.slice(0,3).map(formation).join("")}
 
 </div>
 
@@ -1460,48 +1451,39 @@ $("stats").innerHTML=`
 
 <h3>PLACAR DA SIMULACAO</h3>
 
-${stat(
-"ALTERNANCIA - SEXTA CASA",
-sim.altGreen,
-sim.altLoss
-)}
+${stat("ALTERNANCIA ABABAB",sim.stats.alt)}
 
-${stat(
-"TERMINAL SECO",
-sim.dryGreen,
-sim.dryLoss
-)}
+${stat("DIRECAO FISICA - SEXTA CASA",sim.stats.physical)}
 
-${stat(
-"TERMINAL + 1 VIZINHO",
-sim.oneGreen,
-sim.oneLoss
-)}
+${stat("TERMINAL SECO",sim.stats.dry)}
 
-${stat(
-"TERMINAL + 2 VIZINHOS",
-sim.twoGreen,
-sim.twoLoss
-)}
+${stat("TERMINAL + 1 VIZINHO",sim.stats.one)}
 
-${stat(
-"COBERTURA DE 25 NUMEROS",
-sim.g25,
-sim.l25
-)}
+${stat("TERMINAL + 2 VIZINHOS",sim.stats.two)}
 
-<small style="color:#94a3b8">
+${stat("COBERTURA 25 NUMEROS",sim.stats.g25)}
+
+<h3>COMPARACAO DA TENDENCIA</h3>
+
+${stat("SECO - SEM TENDENCIA",base.stats.dry)}
+
+${stat("SECO - COM TENDENCIA",adjusted.stats.dry)}
+
+${stat("25 NUMEROS - SEM TENDENCIA",base.stats.g25)}
+
+${stat("25 NUMEROS - COM TENDENCIA",adjusted.stats.g25)}
+
+${stat("25 NUMEROS - DENTRO DA TENDENCIA",sim.stats.match)}
+
+${stat("25 NUMEROS - FORA DA TENDENCIA",sim.stats.outside)}
+
+<small>
 
 Giros sem selecao: ${sim.skipped}
 
 <br>
 
-Acertos esperados ao acaso:
-${sim.expected25.toFixed(2)}
-
-<br>
-
-Referencia de 25 numeros: 67,57%.
+Referencia aleatoria de 25 numeros: 67,57%.
 
 </small>
 
@@ -1520,20 +1502,24 @@ GIRO ${H.length+1} - ATUAL
 
 </b>
 
-<div style="margin:5px 0">
+<p>
 
 ${a.target===null?
 "SEM SELECAO UNICA":
 `TERMINAL T${a.target}`}
 
+</p>
+
+<div>
+
+Tendencia:
+${a.trend.top.map(r=>"T"+r.t).join(" / ")||"AGUARDANDO"}
+
 </div>
 
-${a.best.slice(0,3)
-.map(formation).join("")}
+${a.best.slice(0,3).map(formation).join("")}
 
-${a.target!==null?
-groupView(a.groups):
-""}
+${a.target!==null?groupView(a.groups):""}
 
 </div>
 
@@ -1570,16 +1556,28 @@ ${r.patterns.map(s=>names[s.m]).join(" + ")}
 
 <div>Terminal T${r.t}</div>
 
-${r.altHit!==null?`
+<div>
+
+Tendencia:
+${r.trend.map(x=>"T"+x.t).join(" / ")}
+
+</div>
 
 <div style="
-display:flex;
-justify-content:space-between;
-margin:5px 0;
-padding:6px;
-background:#172334">
+color:${r.match?"#4ade80":"#fbbf24"};
+margin:4px 0">
 
-<b>SEXTA CASA</b>
+${r.match?
+"COINCIDIU COM A TENDENCIA":
+"FORA DA TENDENCIA"}
+
+</div>
+
+${r.altHit!==null?`
+
+<div style="display:flex;justify-content:space-between">
+
+<b>ALTERNANCIA - 6 CASA</b>
 
 ${resultText(r.altHit)}
 
@@ -1587,10 +1585,19 @@ ${resultText(r.altHit)}
 
 `:""}
 
-<div style="
-display:flex;
-justify-content:space-between;
-margin:4px 0">
+${r.physicalHit!==null?`
+
+<div style="display:flex;justify-content:space-between">
+
+<b>DIRECAO - 6 CASA</b>
+
+${resultText(r.physicalHit)}
+
+</div>
+
+`:""}
+
+<div style="display:flex;justify-content:space-between;margin:4px 0">
 
 <span>SECO</span>
 
@@ -1598,10 +1605,7 @@ ${resultText(r.dry)}
 
 </div>
 
-<div style="
-display:flex;
-justify-content:space-between;
-margin:4px 0">
+<div style="display:flex;justify-content:space-between;margin:4px 0">
 
 <span>1 VIZINHO</span>
 
@@ -1609,10 +1613,7 @@ ${resultText(r.one)}
 
 </div>
 
-<div style="
-display:flex;
-justify-content:space-between;
-margin:4px 0">
+<div style="display:flex;justify-content:space-between;margin:4px 0">
 
 <span>2 VIZINHOS</span>
 
@@ -1620,10 +1621,7 @@ ${resultText(r.two)}
 
 </div>
 
-<div style="
-display:flex;
-justify-content:space-between;
-margin:4px 0">
+<div style="display:flex;justify-content:space-between;margin:4px 0">
 
 <b>25 NUMEROS</b>
 
@@ -1631,15 +1629,13 @@ ${resultText(r.hit25)}
 
 </div>
 
-${r.patterns.slice(0,1)
-.map(formation).join("")}
+${r.patterns.slice(0,1).map(formation).join("")}
 
 <details>
 
-<summary>VER TODOS OS DETALHES</summary>
+<summary>VER FORMACAO COMPLETA</summary>
 
-${r.patterns.slice(1)
-.map(formation).join("")}
+${r.patterns.slice(1).map(formation).join("")}
 
 <div>
 
@@ -1687,7 +1683,7 @@ width:${100*r.score/Math.max(1,a.ranking[0].score)}%">
 
 <span>
 
-${r.score.toFixed(1)} pts / ${r.motors} M
+${r.base.toFixed(1)} + ${r.bonus}
 
 </span>
 
@@ -1704,9 +1700,7 @@ $("patterns").innerHTML=a.signals
 
 }
 
-/* =================================
-   CONTROLES
-================================= */
+/* CONTROLES */
 
 for(let n=0;n<=36;n++){
 
@@ -1726,6 +1720,7 @@ font-weight:bold;
 b.onclick=()=>{
 
 H.push(n);
+
 render();
 
 };
@@ -1765,6 +1760,14 @@ importHistory(true);
 $("mode").onchange=()=>{
 
 mode=$("mode").value;
+
+render();
+
+};
+
+$("adjust").onchange=()=>{
+
+useTrend=$("adjust").checked;
 
 render();
 
