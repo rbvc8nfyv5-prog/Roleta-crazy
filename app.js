@@ -1,6 +1,6 @@
 
 javascript:(()=>{
-const ID="vitoriaAlternancia14";
+const ID="VITORIA_ALT14";
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
 return;
@@ -8,11 +8,25 @@ return;
 
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
+const RED=[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
+
+const KEY="VITORIA_ALT14_HISTORY";
+
 let H=[];
-let newest=true;
+
+try{
+H=JSON.parse(localStorage.getItem(KEY)||"[]");
+H=H.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
+}catch(e){H=[];}
+
+function save(){
+try{
+localStorage.setItem(KEY,JSON.stringify(H));
+}catch(e){}
+}
 
 function neighbors(n){
-let i=W.indexOf(n);
+const i=W.indexOf(n);
 return [W[(i+36)%37],n,W[(i+1)%37]];
 }
 
@@ -21,485 +35,857 @@ return [...new Set(neighbors(n).map(x=>x%10))];
 }
 
 function coverage(t){
-let s=new Set();
+const S=new Set();
 W.filter(n=>n%10===t).forEach(n=>{
-neighbors(n).forEach(x=>s.add(x));
+neighbors(n).forEach(x=>S.add(x));
 });
-return [...s].sort((a,b)=>a-b);
+return [...S].sort((a,b)=>a-b);
 }
 
-function formations(block){
-let out=[];
+function has(n,t){
+return terminals(n).includes(t);
+}
+
+function findSignals(block){
+
+const end=block.length-1;
+let signals=[];
+
 for(let step=1;step<=3;step++){
-for(let i=0;i+2*step<block.length;i++){
 
-let j=i+step;
-let k=i+2*step;
-let end=i+3*step;
+let i=end-2*step;
+let j=end-step;
+let k=end;
+let close=end+step;
 
-let A=terminals(block[i]).filter(t=>
-terminals(block[k]).includes(t));
+if(i<0||close>=14)continue;
 
-let B=terminals(block[j]);
+let n1=block[i];
+let n2=block[j];
+let n3=block[k];
+
+let A=terminals(n1).filter(t=>has(n3,t));
+let B=terminals(n2);
 
 for(let a of A){
 for(let b of B){
+
 if(a===b)continue;
 
-let target=end<block.length?
-block[end]:null;
+let direct=
+Number(n1%10===a)+
+Number(n2%10===b)+
+Number(n3%10===a);
 
-let direct=target!==null&&target%10===b;
+let exclusive=
+Number(!has(n1,b))+
+Number(!has(n2,a))+
+Number(!has(n3,b));
 
-let green=target!==null&&
-terminals(target).includes(b);
+let repeated=
+Number(n1===n2)+
+Number(n2===n3);
 
-out.push({
-step,a,b,
-positions:[i,j,k,end],
-numbers:[block[i],block[j],block[k]],
-target,direct,
-status:target===null?
-"PENDENTE":green?"GREEN":"LOSS",
-strength:
-Number(block[i]%10===a)+
-Number(block[j]%10===b)+
-Number(block[k]%10===a)
+let score=
+direct*20+
+exclusive*8+
+(step===1?6:step===2?4:2)-
+repeated*15;
+
+signals.push({
+a,b,step,
+positions:[i,j,k,close],
+numbers:[n1,n2,n3],
+close,
+score,
+direct,
+exclusive
 });
+
 }
 }
-}
-}
-return out;
 }
 
-function historical(block){
-let all=formations(block);
-let greens=all.filter(x=>x.status==="GREEN");
-
-greens.sort((a,b)=>
-Number(b.direct)-Number(a.direct)||
-b.strength-a.strength||
-a.step-b.step||
-a.positions[3]-b.positions[3]);
-
-return greens[0]||null;
-}
-
-function chronological(block){
-let all=formations(block);
-
-all.sort((a,b)=>
-a.positions[2]-b.positions[2]||
-b.strength-a.strength||
+signals.sort((a,b)=>
+b.score-a.score||
 a.step-b.step||
 a.b-b.b||
-a.a-b.a);
+a.a-b.a
+);
 
-return all[0]||null;
+return signals;
+}
+
+function selectSignal(block){
+
+let all=findSignals(block);
+
+if(!all.length)return null;
+
+let best=all[0];
+
+if(best.direct<1)return null;
+
+let conflicting=all.find(x=>
+x.b!==best.b&&x.score===best.score
+);
+
+if(conflicting)return null;
+
+return best;
+}
+
+function simulate(block){
+
+let active=null;
+let attempts=[];
+let green=false;
+let lastResult=null;
+
+for(let i=0;i<block.length;i++){
+
+let n=block[i];
+
+if(active&&i===active.close){
+
+let hit=has(n,active.b);
+let dry=n%10===active.b;
+
+lastResult={
+...active,
+result:n,
+status:hit?"GREEN":"LOSS",
+dry
+};
+
+attempts.push(lastResult);
+
+active=null;
+
+if(hit){
+green=true;
+break;
+}
+
+}
+
+if(!green&&!active){
+
+let prefix=block.slice(0,i+1);
+
+let candidate=selectSignal(prefix);
+
+if(candidate){
+active=candidate;
+}
+
+}
+
+}
+
+return {
+active,
+attempts,
+green,
+lastResult,
+complete:block.length===14
+};
+
 }
 
 let panel=document.createElement("div");
+
 panel.id=ID;
 
 panel.style.cssText=`
-position:fixed;inset:0;z-index:2147483647;
-background:#080e19;color:#fff;
-font:14px Arial,sans-serif;
-overflow:auto;padding:14px;
+position:fixed;
+inset:0;
+z-index:2147483647;
+background:#080d17;
+color:white;
+font-family:Arial,sans-serif;
+overflow:auto;
+padding:10px;
 box-sizing:border-box;
 `;
 
 panel.innerHTML=`
 <style>
-#${ID} *{box-sizing:border-box}
+
+#${ID} *{
+box-sizing:border-box;
+}
+
 #${ID} button{
-background:#25344a;color:white;
-border:1px solid #41516a;
-border-radius:8px;padding:10px;
-cursor:pointer;font-weight:bold;
+border:1px solid #40516a;
+border-radius:8px;
+background:#26354b;
+color:white;
+font-weight:bold;
+padding:10px;
+cursor:pointer;
+touch-action:manipulation;
 }
-#${ID} textarea,#${ID} input{
-background:#111b2b;color:white;
-border:1px solid #41516a;
-border-radius:8px;padding:10px;
-}
-#${ID} .line{
-background:#111b2b;
-border:1px solid #28374d;
+
+#${ID} .card{
+background:#121c2c;
+border:1px solid #293a52;
 border-radius:12px;
-padding:12px;margin:10px 0;
+padding:12px;
+margin:8px 0;
 }
-#${ID} .cells{
+
+#${ID} .keypad{
+display:grid;
+grid-template-columns:repeat(7,minmax(0,1fr));
+gap:5px;
+}
+
+#${ID} .num{
+height:46px;
+font-size:20px;
+padding:0;
+}
+
+#${ID} .timeline{
 display:grid;
 grid-template-columns:repeat(14,minmax(0,1fr));
-gap:3px;margin:12px 0;
+gap:3px;
+margin:10px 0;
 }
+
 #${ID} .cell{
-min-height:42px;
-display:flex;align-items:center;
-justify-content:center;
-flex-direction:column;
-background:#25344a;
+min-height:43px;
 border-radius:5px;
-font-size:13px;font-weight:bold;
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+font-size:13px;
+font-weight:bold;
+background:#26354b;
 }
+
 #${ID} .small{
-font-size:10px;color:#b5c5d8;
+font-size:10px;
+color:#cbd5e1;
 }
-#${ID} .green{color:#4ade80}
-#${ID} .red{color:#fb7185}
-#${ID} .yellow{color:#facc15}
+
+#${ID} .muted{
+color:#94a3b8;
+font-size:12px;
+}
+
+#${ID} .green{
+color:#4ade80;
+}
+
+#${ID} .red{
+color:#fb7185;
+}
+
+#${ID} .yellow{
+color:#facc15;
+}
+
+#${ID} .stat{
+text-align:center;
+padding:8px;
+background:#1b293d;
+border-radius:8px;
+}
+
+#${ID} .stat strong{
+display:block;
+font-size:25px;
+margin-top:5px;
+}
+
 </style>
 
-<div style="display:flex;justify-content:space-between;align-items:center">
-<h2 style="color:#4ade80">
-VITÓRIA ALTERNÂNCIA 14
-</h2>
-<button id="vaClose">X</button>
+<div style="display:flex;
+justify-content:space-between;
+align-items:center">
+
+<div>
+<div style="font-size:21px;
+font-weight:bold;color:#4ade80">
+VITÓRIA ALTERNÂNCIA
 </div>
 
-<div style="color:#94a3b8;margin-bottom:10px">
-TERMINAIS • VIZINHOS • BLOCOS DE 14
+<div class="muted">
+V1.0 • BLOCOS DE 14
+</div>
 </div>
 
-<textarea id="vaHistory"
-style="width:100%;height:100px"
-placeholder="Cole o histórico completo aqui"></textarea>
+<button id="vClose">X</button>
 
-<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
-<button id="vaOrder">
-MAIS RECENTE PRIMEIRO
+</div>
+
+<div id="vStats"></div>
+
+<div id="vSignal"></div>
+
+<div class="card">
+
+<div style="display:flex;
+justify-content:space-between">
+<b>TECLADO NUMÉRICO</b>
+<span class="muted">0 A 36</span>
+</div>
+
+<div id="vKeyboard"
+class="keypad"
+style="margin-top:10px"></div>
+
+<div style="display:flex;
+gap:5px;margin-top:10px">
+
+<button id="vUndo"
+style="flex:1">
+APAGAR ÚLTIMO
 </button>
-<button id="vaImport">IMPORTAR</button>
-<button id="vaReverse">INVERTER</button>
-<button id="vaCopy">COPIAR</button>
-</div>
 
-<div style="display:flex;gap:6px;margin:12px 0">
-<input id="vaNumber" type="number"
-min="0" max="36"
-placeholder="0–36"
-style="width:90px">
-<button id="vaAdd">INSERIR</button>
-<button id="vaUndo">APAGAR ÚLTIMO</button>
-</div>
-
-<div style="display:flex;gap:8px">
-<button id="vaHistorical">
-BUSCA HISTÓRICA
+<button id="vReset"
+style="flex:1">
+ZERAR
 </button>
-<button id="vaLive">
-ACOMPANHAMENTO
+
+<button id="vCopy"
+style="flex:1">
+COPIAR
 </button>
+
 </div>
 
-<div id="vaSummary"
-style="margin:15px 0"></div>
+</div>
 
-<div id="vaCurrent"></div>
-<div id="vaLines"></div>
+<div id="vCurrent"></div>
+
+<div id="vHistory"></div>
+
 `;
 
 document.body.appendChild(panel);
 
 const $=id=>panel.querySelector("#"+id);
 
-let mode="historical";
+function keyboard(){
 
-function parse(text){
-return (text.match(/\d+/g)||[])
-.map(Number)
-.filter(n=>Number.isInteger(n)&&n>=0&&n<=36);
+let html="";
+
+for(let n=0;n<=36;n++){
+
+let color=n===0?
+"#15803d":
+RED.includes(n)?
+"#b91c1c":
+"#20252e";
+
+html+=`
+<button class="num"
+data-number="${n}"
+style="background:${color}">
+${n}
+</button>`;
+
+}
+
+$("vKeyboard").innerHTML=html;
+
+$("vKeyboard")
+.querySelectorAll("[data-number]")
+.forEach(btn=>{
+
+btn.onclick=()=>{
+
+H.push(Number(btn.dataset.number));
+
+save();
+
+render();
+
+};
+
+});
+
+}
+
+function drawTimeline(block,state){
+
+let signal=state.active||state.lastResult;
+
+let html="";
+
+for(let i=0;i<14;i++){
+
+let n=block[i];
+
+let bg=n===undefined?
+"#192335":"#26354b";
+
+let label="";
+
+if(signal){
+
+let pos=signal.positions.indexOf(i);
+
+if(pos===0||pos===2){
+
+bg="#1d4ed8";
+label="T"+signal.a;
+
+}
+
+if(pos===1){
+
+bg="#a16207";
+label="T"+signal.b;
+
+}
+
+if(pos===3){
+
+label="T"+signal.b;
+
+bg=signal.status==="GREEN"?
+"#15803d":
+signal.status==="LOSS"?
+"#b91c1c":
+"#a16207";
+
+}
+
+}
+
+html+=`
+<div class="cell"
+style="background:${bg}">
+
+<span class="small">${i+1}</span>
+
+${n===undefined?"–":n}
+
+<span class="small">${label}</span>
+
+</div>`;
+
+}
+
+return `<div class="timeline">${html}</div>`;
+
 }
 
 function render(){
 
 let blocks=[];
+
 for(let i=0;i<H.length;i+=14){
 blocks.push(H.slice(i,i+14));
 }
 
-let G=0,L=0,P=0,N=0;
-let html="";
+let states=blocks.map(simulate);
 
-blocks.forEach((block,index)=>{
+let G=0;
+let L=0;
+let seco=0;
+let vizinho=0;
+let greenBlocks=0;
+let failedBlocks=0;
 
-let selected=mode==="historical"?
-historical(block):
-chronological(block);
+states.forEach(s=>{
 
-let status=selected?
-selected.status:"SEM FECHAMENTO";
+if(s.green)greenBlocks++;
 
-if(status==="GREEN")G++;
-else if(status==="LOSS")L++;
-else if(status==="PENDENTE")P++;
-else N++;
-
-let color=status==="GREEN"?
-"#4ade80":status==="LOSS"?
-"#fb7185":"#facc15";
-
-let cells="";
-
-for(let i=0;i<14;i++){
-
-let n=block[i];
-let bg="#25344a";
-let label="";
-
-if(selected){
-let p=selected.positions.indexOf(i);
-
-if(p===0||p===2){
-bg="#1d4ed8";
-label="T"+selected.a;
+if(s.complete&&!s.green){
+failedBlocks++;
 }
 
-if(p===1){
-bg="#a16207";
-label="T"+selected.b;
-}
+s.attempts.forEach(a=>{
 
-if(p===3){
-bg=selected.status==="GREEN"?
-"#15803d":
-selected.status==="LOSS"?
-"#b91c1c":"#a16207";
+if(a.status==="GREEN"){
 
-label="T"+selected.b;
-}
-}
+G++;
 
-cells+=`
-<div class="cell"
-style="background:${bg};
-opacity:${n===undefined?0.35:1}">
-${n===undefined?"–":n}
-<span class="small">${label}</span>
-</div>`;
-}
+if(a.dry)seco++;
+else vizinho++;
 
-let details="";
+}else L++;
 
-if(selected){
-details=`
-<div style="margin-top:8px">
-ALTERNÂNCIA:
-<b style="color:#60a5fa">
-T${selected.a}
-</b> →
-<b style="color:#facc15">
-T${selected.b}
-</b> →
-<b style="color:#60a5fa">
-T${selected.a}
-</b> →
-<b style="color:#4ade80">
-T${selected.b}
-</b>
-</div>
-
-<div style="margin-top:8px">
-FORMAÇÃO:
-${selected.numbers.join(" → ")}
-</div>
-
-<div style="margin-top:8px">
-INTERVALO:
-<b>${selected.step} EM ${selected.step}</b>
-</div>
-
-<div style="margin-top:8px">
-TERMINAL INDICADO:
-<b style="color:#4ade80;font-size:22px">
-${selected.b}
-</b>
-</div>
-
-<div style="margin-top:8px">
-CASA DO FECHAMENTO:
-${selected.positions[3]+1}
-</div>
-
-<div style="margin-top:8px">
-SAIU:
-<b>${selected.target===null?
-"AGUARDANDO":selected.target}</b>
-</div>
-
-<div style="margin-top:8px">
-${selected.status==="GREEN"?
-selected.direct?
-"GREEN SECO":"GREEN VIZINHO":
-selected.status}
-</div>
-
-<div style="margin-top:8px;color:#94a3b8">
-COBERTURA:
-${coverage(selected.b).join(" ")}
-</div>
-`;
-}
-
-html=`
-<div class="line">
-<div style="display:flex;
-justify-content:space-between">
-<b>LINHA ${index+1} — ${block.length}/14</b>
-<b style="color:${color}">${status}</b>
-</div>
-<div class="cells">${cells}</div>
-${details}
-</div>`+html;
+});
 
 });
 
 let total=G+L;
 
-$("vaSummary").innerHTML=`
-<div class="line">
-<b>${mode==="historical"?
-"BUSCA RETROSPECTIVA":
-"ACOMPANHAMENTO CRONOLÓGICO"}</b>
+$("vStats").innerHTML=`
+
+<div class="card">
 
 <div style="display:grid;
 grid-template-columns:repeat(3,1fr);
-gap:10px;margin:15px 0">
+gap:6px">
 
-<div>
-<span class="small">GREEN</span>
-<h2 class="green">${G}</h2>
+<div class="stat">
+GREEN
+<strong class="green">${G}</strong>
 </div>
 
-<div>
-<span class="small">LOSS</span>
-<h2 class="red">${L}</h2>
+<div class="stat">
+LOSS
+<strong class="red">${L}</strong>
 </div>
 
-<div>
-<span class="small">PENDENTES</span>
-<h2 class="yellow">${P}</h2>
-</div>
+<div class="stat">
+ACERTOS
+<strong>${total?
+(G/total*100).toFixed(1):"0"}%</strong>
 </div>
 
-TOTAL DE NÚMEROS: ${H.length}<br>
-TOTAL DE LINHAS: ${blocks.length}<br>
-LINHAS SEM FECHAMENTO: ${N}<br>
-
-${mode==="live"?
-"ASSERTIVIDADE: "+
-(total?(G/total*100).toFixed(2):"0")+"%":
-"Linhas com GREEN encontrado: "+
-G+"/"+blocks.length}
-
-<div style="color:#94a3b8;margin-top:10px">
-${mode==="historical"?
-"Busca retrospectiva: seleciona formações que já fecharam. Não representa previsão.":
-"Primeira formação escolhida antes do resultado, sem substituição posterior."}
 </div>
+
+<div style="margin-top:10px;
+line-height:1.7">
+
+NÚMEROS: <b>${H.length}</b><br>
+
+GREEN SECO: <b>${seco}</b> |
+VIZINHO: <b>${vizinho}</b><br>
+
+BLOCOS COM GREEN:
+<b class="green">${greenBlocks}</b><br>
+
+BLOCOS SEM GREEN:
+<b class="red">${failedBlocks}</b>
+
+</div>
+
 </div>`;
 
-$("vaLines").innerHTML=html;
+let current=blocks.length?
+blocks[blocks.length-1]:[];
 
-let last=blocks[blocks.length-1];
+let state=simulate(current);
 
-if(last){
-let signal=chronological(last);
+let blockNumber=blocks.length||1;
 
-$("vaCurrent").innerHTML=`
-<div class="line">
-<b style="color:#60a5fa">
-LINHA ATUAL — ${last.length}/14
-</b>
+let signal=state.active;
+
+let signalHTML="";
+
+if(state.green){
+
+signalHTML=`
+
+<div class="card"
+style="border:2px solid #16a34a;
+text-align:center">
+
+<div class="green"
+style="font-size:30px;font-weight:bold">
+GREEN
+</div>
+
+TERMINAL ${state.lastResult.b}<br>
+
+SAIU: ${state.lastResult.result}<br>
+
+${state.lastResult.dry?
+"ACERTO SECO":
+"ACERTO POR VIZINHO"}
 
 <div style="margin-top:10px">
-${last.join(" → ")}
+OBJETIVO DO BLOCO CONCLUÍDO
 </div>
 
-${signal&&signal.status==="PENDENTE"&&
-signal.positions[3]<14?
-`<h2 style="color:#facc15">
-TERMINAL ${signal.b}
-</h2>
-AGUARDAR CASA ${signal.positions[3]+1}
-<br>INTERVALO ${signal.step}
-<br>COBERTURA: ${coverage(signal.b).join(" ")}`:
-`<div style="margin-top:10px">
-${signal&&signal.status!=="PENDENTE"?
-"CICLO ENCERRADO":
-"AGUARDANDO FORMAÇÃO VÁLIDA"}
-</div>`}
+<div class="muted">
+${14-current.length} casas para o próximo bloco
+</div>
+
 </div>`;
+
+}else if(signal){
+
+let remaining=
+signal.close+1-current.length;
+
+let entry=remaining===1;
+
+let color=entry?"#22c55e":"#facc15";
+
+signalHTML=`
+
+<div class="card"
+style="border:2px solid ${color};
+text-align:center">
+
+<div style="color:${color};
+font-size:21px;font-weight:bold">
+
+${entry?
+"MOMENTO DA ENTRADA":
+"FORMAÇÃO IDENTIFICADA"}
+
+</div>
+
+<div style="font-size:52px;
+font-weight:bold;color:${color};
+margin:10px 0">
+
+T${signal.b}
+
+</div>
+
+<div style="font-size:18px">
+
+T${signal.a} →
+T${signal.b} →
+T${signal.a} →
+<b style="color:${color}">
+T${signal.b}
+</b>
+
+</div>
+
+<div style="margin-top:10px">
+
+FORMAÇÃO:
+${signal.numbers.join(" → ")}
+
+</div>
+
+<div style="margin-top:8px">
+
+ALTERNÂNCIA:
+${signal.step} EM ${signal.step}
+
+</div>
+
+<div style="margin-top:8px">
+
+ENTRADA NA CASA:
+<b>${signal.close+1}/14</b>
+
+</div>
+
+<div style="font-size:20px;
+font-weight:bold;
+margin:12px 0;color:${color}">
+
+${entry?
+"PRÓXIMO GIRO":
+"FALTAM "+remaining+" GIROS"}
+
+</div>
+
+<div class="muted">
+TERMINAL + 1 VIZINHO DE CADA LADO
+</div>
+
+<div style="margin-top:10px;
+font-size:18px;
+line-height:1.7">
+
+${coverage(signal.b).join(" • ")}
+
+</div>
+
+</div>`;
+
 }else{
-$("vaCurrent").innerHTML="";
+
+signalHTML=`
+
+<div class="card"
+style="text-align:center;
+border:2px solid #334155">
+
+<div class="yellow"
+style="font-size:20px;font-weight:bold">
+
+${state.complete?
+"BLOCO ENCERRADO":
+"AGUARDANDO ALTERNÂNCIA"}
+
+</div>
+
+<div style="margin:10px 0">
+
+${state.complete?
+"PRÓXIMO NÚMERO ABRE NOVO BLOCO":
+"MONITORANDO O MOMENTO"}
+
+</div>
+
+<div class="muted">
+
+1 EM 1 • 2 EM 2 • 3 EM 3
+
+</div>
+
+</div>`;
+
 }
+
+$("vSignal").innerHTML=signalHTML;
+
+$("vCurrent").innerHTML=`
+
+<div class="card">
+
+<div style="display:flex;
+justify-content:space-between">
+
+<b>BLOCO ATUAL ${blockNumber}</b>
+
+<b>${current.length}/14</b>
+
+</div>
+
+${drawTimeline(current,state)}
+
+<div class="muted">
+${state.green?
+"GREEN CONCLUÍDO":
+state.complete?
+"BLOCO FINALIZADO":
+"CASAS RESTANTES: "+(14-current.length)}
+</div>
+
+</div>`;
+
+let html="";
+
+for(let i=blocks.length-1;i>=0;i--){
+
+let b=blocks[i];
+let s=states[i];
+
+let status=s.green?
+"GREEN":
+s.complete?
+"SEM GREEN":
+"EM ANDAMENTO";
+
+let color=s.green?
+"#4ade80":
+s.complete?
+"#fb7185":
+"#facc15";
+
+let logs=s.attempts.map(a=>`
+
+<div style="padding:8px 0;
+border-bottom:1px solid #293a52">
+
+<div style="display:flex;
+justify-content:space-between">
+
+<b>T${a.a} → T${a.b} →
+T${a.a} → T${a.b}</b>
+
+<b style="color:${a.status==="GREEN"?
+"#4ade80":"#fb7185"}">
+
+${a.status}
+
+</b>
+
+</div>
+
+<div class="muted"
+style="margin-top:5px">
+
+${a.step} EM ${a.step} |
+CASA ${a.close+1} |
+SAIU ${a.result}
+
+</div>
+
+</div>`).join("");
+
+html+=`
+
+<div class="card">
+
+<div style="display:flex;
+justify-content:space-between">
+
+<b>LINHA ${i+1} — ${b.length}/14</b>
+
+<b style="color:${color}">
+${status}
+</b>
+
+</div>
+
+${drawTimeline(b,s)}
+
+${logs}
+
+</div>`;
+
 }
 
-$("vaClose").onclick=()=>panel.remove();
+$("vHistory").innerHTML=`
 
-$("vaOrder").onclick=()=>{
-newest=!newest;
-$("vaOrder").textContent=newest?
-"MAIS RECENTE PRIMEIRO":
-"MAIS ANTIGO PRIMEIRO";
+<h3>LINHA DO TEMPO</h3>
+
+${html||"Nenhum número inserido."}
+
+`;
+
+}
+
+$("vClose").onclick=()=>{
+
+save();
+
+panel.remove();
+
 };
 
-$("vaImport").onclick=()=>{
-H=parse($("vaHistory").value);
-if(newest)H.reverse();
+$("vUndo").onclick=()=>{
+
+H.pop();
+
+save();
+
 render();
+
 };
 
-$("vaReverse").onclick=()=>{
-H.reverse();
+$("vReset").onclick=()=>{
+
+if(!confirm("Zerar todo o histórico?"))return;
+
+H=[];
+
+save();
+
 render();
+
 };
 
-$("vaCopy").onclick=()=>{
-let text=H.slice().reverse().join(" ");
-$("vaHistory").value=text;
-$("vaHistory").select();
+$("vCopy").onclick=()=>{
+
+let value=H.slice().reverse().join(" ");
 
 if(navigator.clipboard){
-navigator.clipboard.writeText(text)
-.catch(()=>document.execCommand("copy"));
+
+navigator.clipboard.writeText(value)
+.catch(()=>prompt("COPIAR HISTÓRICO",value));
+
 }else{
-document.execCommand("copy");
+
+prompt("COPIAR HISTÓRICO",value);
+
 }
+
 };
 
-$("vaAdd").onclick=()=>{
-let raw=$("vaNumber").value;
-let n=Number(raw);
-
-if(raw===""||!Number.isInteger(n)||
-n<0||n>36)return;
-
-H.push(n);
-$("vaNumber").value="";
-render();
-};
-
-$("vaNumber").onkeydown=e=>{
-if(e.key==="Enter")$("vaAdd").click();
-};
-
-$("vaUndo").onclick=()=>{
-H.pop();
-render();
-};
-
-$("vaHistorical").onclick=()=>{
-mode="historical";
-render();
-};
-
-$("vaLive").onclick=()=>{
-mode="live";
-render();
-};
+keyboard();
 
 render();
+
 })();
