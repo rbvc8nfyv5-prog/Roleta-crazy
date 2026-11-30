@@ -1,6 +1,7 @@
 
 javascript:(()=>{
-const ID="VITORIA_DINAMICA_V3";
+const ID="VITORIA_DINAMICA_V31";
+
 if(document.getElementById(ID)){
 document.getElementById(ID).remove();
 return;
@@ -8,15 +9,15 @@ return;
 
 const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
-const MOD=(n,m)=>((n%m)+m)%m;
+const mod=(n,m)=>((n%m)+m)%m;
 
 const POS=Array.from({length:37},(_,n)=>W.indexOf(n));
 
 const GEO=Array.from({length:37},(_,n)=>
 [-2,-1,0,1,2].map(d=>({
-n:W[MOD(POS[n]+d,37)],
+n:W[mod(POS[n]+d,37)],
 d,
-t:W[MOD(POS[n]+d,37)]%10
+t:W[mod(POS[n]+d,37)]%10
 })));
 
 const TS=GEO.map(g=>[...new Set(g.map(x=>x.t))]);
@@ -30,16 +31,17 @@ const common=nums=>
 Array.from({length:10},(_,t)=>t)
 .filter(t=>nums.every(n=>has(n,t)));
 
-const shared=(a,b)=>TS[a].filter(t=>has(b,t));
+const shared=(a,b)=>
+TS[a].filter(t=>has(b,t));
 
 const names={
 REP:"REPETICAO",
-ALT:"ALTERNANCIA",
+ALT:"ALTERNANCIA - 6 CASA",
 BLO:"DUPLAS E BLOCOS",
 RET:"QUEBRA E RETORNO",
 DIR:"SUBIDA E DESCIDA",
 HIS:"REPETICAO HISTORICA",
-SEQ:"DESLOCAMENTO DE TERMINAIS"
+SEQ:"DESLOCAMENTO"
 };
 
 let H=[];
@@ -48,6 +50,7 @@ let mode="AUTO";
 try{
 H=JSON.parse(
 localStorage.getItem(ID)||
+localStorage.getItem("VITORIA_DINAMICA_V3")||
 localStorage.getItem("VITORIA_DINAMICA_V2")||
 localStorage.getItem("VITORIA_DINAMICA")||
 "[]"
@@ -61,7 +64,7 @@ Number.isInteger(n)&&n>=0&&n<=36
 );
 
 /* =================================
-   MOTORES DE LEITURA
+   MOTORES
 ================================= */
 
 function analyze(h,selected="AUTO"){
@@ -69,14 +72,14 @@ function analyze(h,selected="AUTO"){
 const L=h.length;
 const signals=[];
 
-function add(t,w,m,desc,nums,terms,ref=[],dir=[]){
+function add(t,w,m,desc,nums,terms,ref=[],dir=[],extra={}){
 
 if(t<0||t>9)return;
 
 if(selected!=="AUTO"&&selected!==m)return;
 
 signals.push({
-t,w,m,desc,nums,terms,ref,dir
+t,w,m,desc,nums,terms,ref,dir,...extra
 });
 
 }
@@ -86,11 +89,12 @@ target:null,
 signals:[],
 ranking:[],
 best:[],
-numbers:[],
-centers:[]
+tied:[]
 };
 
-/* MOTOR 1 - REPETICAO */
+/* =================================
+   MOTOR 1 - REPETICAO
+================================= */
 
 for(let t=0;t<10;t++){
 
@@ -115,83 +119,98 @@ nums.map(()=>t)
 
 }
 
-/* MOTOR 2 - ALTERNANCIA TEMPORAL */
-
-for(let step=1;step<=4;step++){
-
-let positions=[];
-let p=L-step;
-
-while(
-p>=Math.max(0,L-14)&&
-has(h[p],t)
-){
-positions.unshift(p);
-p-=step;
 }
 
-if(positions.length>=3){
+/* =================================
+   MOTOR 2 - ALTERNANCIA FIXA
+   CINCO CASAS + FECHAMENTO NA SEXTA
+================================= */
 
-let start=positions[0];
-let nums=h.slice(start);
+if(L>=5){
 
-let terms=nums.map((n,i)=>
-positions.includes(start+i)?t:null
-);
+const nums=h.slice(-5);
 
-add(
-t,
-positions.length+1,
-"ALT",
-`T${t} a cada ${step} casas`,
-nums,
-terms
-);
-
+const templates=[
+{
+name:"SIMPLES ABABAB",
+pat:[0,1,0,1,0,1],
+weight:7
+},
+{
+name:"DUPLAS AABBAA",
+pat:[0,0,1,1,0,0],
+weight:7
+},
+{
+name:"TRINCAS AAABBB",
+pat:[0,0,0,1,1,1],
+weight:7
+},
+{
+name:"CICLO ABCABC",
+pat:[0,1,2,0,1,2],
+weight:8
 }
+];
 
-/* ALTERNANCIA ABAB */
+for(let template of templates){
+
+let distinct=Math.max(...template.pat)+1;
+
+for(let a=0;a<10;a++){
 
 for(let b=0;b<10;b++){
 
-if(b===t)continue;
+if(a===b)continue;
 
-let pos=[];
-let terms=[];
-let j=L-step;
-let k=0;
+let options=distinct===3?
+Array.from({length:10},(_,i)=>i)
+.filter(c=>c!==a&&c!==b):
+[null];
 
-while(j>=Math.max(0,L-14)){
+for(let c of options){
 
-let expected=k%2===0?b:t;
+let values=[a,b,c];
 
-if(!has(h[j],expected))break;
+let pattern=template.pat.map(i=>values[i]);
 
-pos.unshift(j);
-terms.unshift(expected);
+let first5=pattern.slice(0,5);
 
-j-=step;
-k++;
-
+if(!first5.every((t,i)=>has(nums[i],t))){
+continue;
 }
 
-if(pos.length>=3){
+let target=pattern[5];
 
-let start=pos[0];
-let nums=h.slice(start);
+let direct=first5.reduce(
+(s,t,i)=>s+(nums[i]%10===t?1:0),
+0
+);
 
-let pat=nums.map((n,i)=>{
-let q=pos.indexOf(start+i);
-return q<0?null:terms[q];
-});
+let distance=first5.reduce((s,t,i)=>
+s+Math.min(
+...offsets(nums[i],t).map(Math.abs)
+),0);
+
+let weight=
+template.weight+
+direct*0.3-
+distance*0.1;
 
 add(
-t,
-pos.length+1,
+target,
+weight,
 "ALT",
-`T${t} / T${b}, intervalo ${step}`,
+template.name+" | FECHAMENTO NA 6 CASA",
 nums,
-pat
+first5,
+[],
+[],
+{
+sixth:true,
+pattern,
+expectedOffset:null
+}
 );
 
 }
@@ -200,7 +219,93 @@ pat
 
 }
 
-/* MOTOR 3 - DUPLAS E BLOCOS */
+}
+
+/* ALTERNANCIA FISICA NA SEXTA CASA */
+
+const physical=[
+{
+name:"SEGUNDO VIZINHO ALTERNADO",
+pat:[-2,2,-2,2,-2,2]
+},
+{
+name:"SEGUNDO VIZINHO INVERSO",
+pat:[2,-2,2,-2,2,-2]
+},
+{
+name:"PRIMEIRO VIZINHO ALTERNADO",
+pat:[-1,1,-1,1,-1,1]
+},
+{
+name:"PRIMEIRO VIZINHO INVERSO",
+pat:[1,-1,1,-1,1,-1]
+},
+{
+name:"SUBIDA E DESCIDA DE DUAS CASAS",
+pat:[-2,0,2,0,-2,0]
+},
+{
+name:"DESCIDA E SUBIDA DE DUAS CASAS",
+pat:[2,0,-2,0,2,0]
+},
+{
+name:"SUBIDA E DESCIDA DE UMA CASA",
+pat:[-1,0,1,0,-1,0]
+},
+{
+name:"DESCIDA E SUBIDA DE UMA CASA",
+pat:[1,0,-1,0,1,0]
+},
+{
+name:"SUBIDA CONTINUA COM RETORNO",
+pat:[-2,-1,0,1,2,1]
+},
+{
+name:"DESCIDA CONTINUA COM RETORNO",
+pat:[2,1,0,-1,-2,-1]
+}
+];
+
+for(let t=0;t<10;t++){
+
+for(let p of physical){
+
+let first5=p.pat.slice(0,5);
+
+if(!first5.every((d,i)=>
+offsets(nums[i],t).includes(d)
+)){
+continue;
+}
+
+add(
+t,
+9,
+"ALT",
+p.name+" | FECHAMENTO NA 6 CASA",
+nums,
+nums.map(()=>t),
+[],
+first5,
+{
+sixth:true,
+pattern:Array(6).fill(t),
+expectedOffset:p.pat[5]
+}
+);
+
+}
+
+}
+
+}
+
+/* =================================
+   MOTOR 3 - BLOCOS
+   FORMACOES NAO FIXADAS EM SEIS
+================================= */
+
+for(let t=0;t<10;t++){
 
 for(let size=2;size<=4;size++){
 
@@ -234,8 +339,6 @@ pat
 }
 
 }
-
-/* AA BB AA CC */
 
 if(L>=size*4){
 
@@ -285,7 +388,13 @@ pat
 
 }
 
-/* MOTOR 4 - QUEBRA E RETORNO */
+}
+
+/* =================================
+   MOTOR 4 - QUEBRA E RETORNO
+================================= */
+
+for(let t=0;t<10;t++){
 
 for(let a=2;a<=5;a++){
 for(let c=1;c<=5;c++){
@@ -302,7 +411,9 @@ let mid=nums.slice(a,a+gap);
 let right=nums.slice(a+gap);
 
 if(!left.every(n=>has(n,t)))continue;
+
 if(!right.every(n=>has(n,t)))continue;
+
 if(!mid.every(n=>!has(n,t)))continue;
 
 for(let b of common(mid)){
@@ -330,17 +441,13 @@ pat
 
 }
 
-/* MOTOR 5 - DIRECAO FISICA */
+/* =================================
+   MOTOR 5 - DIRECAO CONTINUA
+================================= */
 
 const paths=[
 [-2,-1,0,1,2],
-[2,1,0,-1,-2],
-[-2,0,2,0],
-[2,0,-2,0],
-[-2,2,-2,2],
-[2,-2,2,-2],
-[-1,1,-1,1],
-[1,-1,1,-1]
+[2,1,0,-1,-2]
 ];
 
 for(let t=0;t<10;t++){
@@ -350,6 +457,7 @@ for(let path of paths){
 for(let step=1;step<=3;step++){
 
 let len=path.length;
+
 let nums=[];
 let dirs=[];
 let ok=true;
@@ -385,7 +493,10 @@ len+1,
 nums,
 nums.map(()=>t),
 [],
-dirs
+dirs,
+{
+expectedOffset:path[len-1]
+}
 );
 
 }
@@ -396,7 +507,9 @@ dirs
 
 }
 
-/* MOTOR 6 - HISTORICO */
+/* =================================
+   MOTOR 6 - HISTORICO
+================================= */
 
 for(let lag=5;lag<=Math.min(70,L-1);lag++){
 
@@ -444,7 +557,9 @@ ref
 
 }
 
-/* MOTOR 7 - DESLOCAMENTO */
+/* =================================
+   MOTOR 7 - DESLOCAMENTO
+================================= */
 
 for(let size=1;size<=3;size++){
 
@@ -453,8 +568,8 @@ for(let direction of [-1,1]){
 for(let t=0;t<10;t++){
 
 let pat=[
-...Array(size).fill(MOD(t-2*direction,10)),
-...Array(size).fill(MOD(t-direction,10)),
+...Array(size).fill(mod(t-2*direction,10)),
+...Array(size).fill(mod(t-direction,10)),
 ...Array(size).fill(t)
 ];
 
@@ -464,7 +579,7 @@ let nums=h.slice(-pat.length);
 
 if(pat.every((x,i)=>has(nums[i],x))){
 
-let target=MOD(t+direction,10);
+let target=mod(t+direction,10);
 
 add(
 target,
@@ -483,9 +598,15 @@ pat
 
 }
 
-/* CONSOLIDACAO SEM CONFLUENCIA OBRIGATORIA */
+/* =================================
+   CONSOLIDACAO
+   SEM CONFLUENCIA OBRIGATORIA
+================================= */
 
-let unique=Array.from({length:10},()=>({}));
+let unique=Array.from(
+{length:10},
+()=>({})
+);
 
 for(let s of signals){
 
@@ -519,7 +640,7 @@ a.t-b.t
 let first=ranking[0];
 
 let tied=ranking.filter(r=>
-r.score===first.score&&
+Math.abs(r.score-first.score)<0.000001&&
 r.motors===first.motors
 );
 
@@ -540,7 +661,7 @@ tied:tied.map(r=>r.t)
 }
 
 /* =================================
-   COBERTURA GEOMETRICA DE 25 NUMEROS
+   GEOMETRIA DE 25 NUMEROS
 ================================= */
 
 function build25(h,a){
@@ -570,8 +691,6 @@ score[n]+=(r?.score||0)*
 
 }
 
-/* CINCO GRUPOS SEM SOBREPOSICAO */
-
 let bestScore=-Infinity;
 let bestCenters=[];
 
@@ -579,7 +698,7 @@ for(let start=0;start<37;start++){
 
 let order=Array.from(
 {length:37},
-(_,i)=>W[MOD(start+i,37)]
+(_,i)=>W[mod(start+i,37)]
 );
 
 let dp=Array.from(
@@ -613,11 +732,15 @@ i,k,take:false
 if(k<5&&i+5<=37){
 
 let group=order.slice(i,i+5);
+
 let center=group[2];
 
 let value=
 score[center]+
-group.reduce((s,n)=>s+score[n]*0.25,0);
+group.reduce(
+(s,n)=>s+score[n]*0.25,
+0
+);
 
 let v=dp[i][k]+value;
 
@@ -639,9 +762,8 @@ i,k,take:true,center
 
 if(dp[37][5]>bestScore){
 
-bestScore=dp[37][5];
-
 let centers=[];
+
 let i=37,k=5;
 
 while(i>0){
@@ -650,7 +772,9 @@ let p=choice[i][k];
 
 if(!p)break;
 
-if(p.take)centers.unshift(p.center);
+if(p.take){
+centers.unshift(p.center);
+}
 
 i=p.i;
 k=p.k;
@@ -658,7 +782,11 @@ k=p.k;
 }
 
 if(centers.length===5){
+
+bestScore=dp[37][5];
+
 bestCenters=centers;
+
 }
 
 }
@@ -690,7 +818,7 @@ groups
 }
 
 /* =================================
-   SIMULACAO CRONOLOGICA
+   SIMULACAO SEM OLHAR O FUTURO
 ================================= */
 
 let cache=new Map();
@@ -721,22 +849,19 @@ function simulate(h,selected){
 
 let log=[];
 
-let dryGreen=0;
-let dryLoss=0;
+let dryGreen=0,dryLoss=0;
 
-let oneGreen=0;
-let oneLoss=0;
+let oneGreen=0,oneLoss=0;
 
-let twoGreen=0;
-let twoLoss=0;
+let twoGreen=0,twoLoss=0;
 
-let g25=0;
-let l25=0;
+let g25=0,l25=0;
+
+let altGreen=0,altLoss=0;
 
 let skipped=0;
 
 let expected25=0;
-let expectedDry=0;
 
 for(let i=4;i<h.length;i++){
 
@@ -753,6 +878,7 @@ continue;
 }
 
 let n=h[i];
+
 let t=a.target;
 
 let dry=n%10===t;
@@ -766,7 +892,9 @@ let two=has(n,t);
 let hit25=a.numbers.includes(n);
 
 dry?dryGreen++:dryLoss++;
+
 one?oneGreen++:oneLoss++;
+
 two?twoGreen++:twoLoss++;
 
 if(a.numbers.length===25){
@@ -777,12 +905,27 @@ expected25+=25/37;
 
 }
 
-expectedDry+=
-W.filter(x=>x%10===t).length/37;
+let alt=a.best.find(s=>s.sixth);
+
+let altHit=null;
+
+if(alt){
+
+altHit=alt.expectedOffset!==null&&
+alt.expectedOffset!==undefined?
+
+offsets(n,t).includes(alt.expectedOffset):
+
+has(n,t);
+
+altHit?altGreen++:altLoss++;
+
+}
 
 log.push({
 giro:i+1,
 n,t,dry,one,two,hit25,
+altHit,
 patterns:a.best,
 centers:a.centers,
 numbers:a.numbers
@@ -795,8 +938,10 @@ log,
 dryGreen,dryLoss,
 oneGreen,oneLoss,
 twoGreen,twoLoss,
-g25,l25,skipped,
-expected25,expectedDry
+g25,l25,
+altGreen,altLoss,
+skipped,
+expected25
 };
 
 }
@@ -831,21 +976,33 @@ document.body.appendChild(panel);
 
 panel.innerHTML=`
 
-<div style="display:flex;justify-content:space-between">
+<div style="
+display:flex;
+justify-content:space-between">
+
 <b style="color:#38bdf8;font-size:18px">
-VITORIA DINAMICA V3
+VITORIA DINAMICA V3.1
 </b>
+
 <button id="close">X</button>
+
 </div>
 
 <details>
+
 <summary>IMPORTAR HISTORICO</summary>
 
 <textarea id="import"
-style="width:100%;height:70px;background:#1e293b;color:white;box-sizing:border-box"
+style="
+width:100%;
+height:70px;
+background:#1e293b;
+color:white;
+box-sizing:border-box"
 placeholder="Cole o historico"></textarea>
 
 <button id="normal">NORMAL</button>
+
 <button id="reverse">INVERTIDO</button>
 
 </details>
@@ -860,12 +1017,19 @@ color:white;
 margin:8px 0">
 
 <option value="AUTO">AUTOMATICO</option>
+
 <option value="REP">REPETICAO</option>
-<option value="ALT">ALTERNANCIA</option>
+
+<option value="ALT">ALTERNANCIA - 6 CASA</option>
+
 <option value="BLO">DUPLAS E BLOCOS</option>
+
 <option value="RET">QUEBRA E RETORNO</option>
+
 <option value="DIR">SUBIDA E DESCIDA</option>
+
 <option value="HIS">HISTORICO</option>
+
 <option value="SEQ">DESLOCAMENTO</option>
 
 </select>
@@ -879,10 +1043,17 @@ gap:4px;
 margin:8px 0">
 </div>
 
-<div style="display:flex;gap:4px;flex-wrap:wrap">
+<div style="
+display:flex;
+gap:4px;
+flex-wrap:wrap">
+
 <button id="undo">APAGAR ULTIMO</button>
+
 <button id="copy">COPIAR</button>
+
 <button id="clear">LIMPAR</button>
+
 </div>
 
 <div id="stats"></div>
@@ -892,13 +1063,19 @@ margin:8px 0">
 <div id="timeline"></div>
 
 <details>
+
 <summary>RANKING DOS TERMINAIS</summary>
+
 <div id="rank"></div>
+
 </details>
 
 <details>
+
 <summary>TODAS AS FORMACOES</summary>
+
 <div id="patterns"></div>
+
 </details>
 
 `;
@@ -927,14 +1104,17 @@ return `<span style="
 display:inline-flex;
 align-items:center;
 justify-content:center;
-width:29px;height:30px;
+width:29px;
+height:30px;
 margin:2px;
 background:${color(n)};
 border:${center?"2px solid #38bdf8":"1px solid #475569"};
 border-radius:5px;
 font-weight:bold;
 color:white">
+
 ${n}
+
 </span>`;
 
 }
@@ -965,6 +1145,10 @@ return `<div style="
 min-width:34px;
 text-align:center">
 
+${s.sixth?
+`<small>${i+1} CASA</small>`:
+""}
+
 ${ball(n)}
 
 <div style="
@@ -979,7 +1163,10 @@ valid.map(x=>"T"+x).join("/"):
 
 </div>
 
-<div style="font-size:10px;color:#94a3b8;margin-top:3px">
+<div style="
+font-size:10px;
+color:#94a3b8;
+margin-top:3px">
 
 ${s.dir.length?
 (s.dir[i]>0?"+":"")+s.dir[i]:
@@ -988,13 +1175,60 @@ ds.map(d=>d>0?"+"+d:d).join("/")}
 </div>
 
 ${s.ref.length?`
-<div style="color:#fbbf24;font-size:12px">
+<div style="
+color:#fbbf24;
+font-size:12px">
+
 ${s.ref[i]}
+
 </div>`:""}
 
 </div>`;
 
 }).join("");
+
+if(s.sixth){
+
+cells+=`
+
+<div style="
+min-width:38px;
+text-align:center;
+border:1px dashed #4ade80;
+border-radius:5px;
+padding:2px">
+
+<small>6 CASA</small>
+
+<div style="
+background:#15803d;
+padding:8px;
+margin:3px 0;
+border-radius:4px">
+
+?
+
+</div>
+
+<b>T${s.t}</b>
+
+<div style="font-size:10px">
+
+${s.expectedOffset!==null&&
+s.expectedOffset!==undefined?
+
+(s.expectedOffset>0?"+":"")+
+s.expectedOffset:
+
+"FECHAR"}
+
+</div>
+
+</div>
+
+`;
+
+}
 
 return `<div style="
 background:#1e293b;
@@ -1003,11 +1237,15 @@ margin:5px 0;
 border-radius:7px">
 
 <b style="color:#7dd3fc">
+
 ${names[s.m]}
+
 </b>
 
 <div style="margin:4px 0">
+
 ${s.desc}
+
 </div>
 
 <div style="
@@ -1025,7 +1263,13 @@ ${s.ref.length?
 ''}
 
 <div style="margin-top:5px">
-Terminal analisado: <b>T${s.t}</b>
+
+${s.sixth?
+"Fechamento simulado":
+"Terminal analisado"}:
+
+<b>T${s.t}</b>
+
 </div>
 
 </div>`;
@@ -1075,7 +1319,11 @@ LOSS ${l}
 </span>
 
 <b>
-${total?(100*g/total).toFixed(2):"0.00"}%
+
+${total?
+(100*g/total).toFixed(2)+"%":
+"SEM TESTES"}
+
 </b>
 
 </div>
@@ -1098,7 +1346,10 @@ ${hit?"GREEN":"LOSS"}
 function save(){
 
 try{
-localStorage.setItem(ID,JSON.stringify(H));
+localStorage.setItem(
+ID,
+JSON.stringify(H)
+);
 }catch(e){}
 
 }
@@ -1108,16 +1359,18 @@ function render(){
 save();
 
 let a=evaluate(H,mode);
+
 let sim=simulate(H,mode);
 
 $("history").innerHTML=`
 
-<p>
-<b>HISTORICO: ${H.length}</b>
-</p>
+<p><b>HISTORICO: ${H.length}</b></p>
 
 <div>
-${H.slice(-14).reverse().map(n=>ball(n)).join("")}
+
+${H.slice(-14).reverse()
+.map(n=>ball(n)).join("")}
+
 </div>
 
 <small>Mais recente a esquerda</small>
@@ -1133,7 +1386,9 @@ padding:10px;
 border-radius:9px">
 
 <b style="color:#38bdf8">
+
 PADRAO ATUAL
+
 </b>
 
 ${a.target===null?
@@ -1141,9 +1396,11 @@ ${a.target===null?
 `<h3>SEM SELECAO UNICA</h3>
 
 <small>
+
 ${a.signals.length?
-"Existem interpretacoes concorrentes.":
-"Nenhuma formacao identificada."}
+"Formacoes concorrentes.":
+"Aguardando formacao."}
+
 </small>`
 
 :
@@ -1169,15 +1426,15 @@ ${W.filter(n=>n%10===a.target)
 
 <b>COBERTURA SIMULADA - 25 NUMEROS</b>
 
-<div style="text-align:center;margin:8px 0">
+<div style="
+text-align:center;
+margin:8px 0">
 
 ${a.centers.map(n=>ball(n,true)).join("")}
 
 </div>
 
-<small>
-Cinco alvos destacados
-</small>
+<small>Cinco alvos destacados</small>
 
 ${groupView(a.groups)}
 
@@ -1192,7 +1449,8 @@ ${a.numbers.length} numeros distintos
 
 }
 
-${a.best.slice(0,3).map(formation).join("")}
+${a.best.slice(0,3)
+.map(formation).join("")}
 
 </div>
 
@@ -1201,6 +1459,12 @@ ${a.best.slice(0,3).map(formation).join("")}
 $("stats").innerHTML=`
 
 <h3>PLACAR DA SIMULACAO</h3>
+
+${stat(
+"ALTERNANCIA - SEXTA CASA",
+sim.altGreen,
+sim.altLoss
+)}
 
 ${stat(
 "TERMINAL SECO",
@@ -1232,12 +1496,12 @@ Giros sem selecao: ${sim.skipped}
 
 <br>
 
-Acertos esperados ao acaso em 25 numeros:
+Acertos esperados ao acaso:
 ${sim.expected25.toFixed(2)}
 
 <br>
 
-Referencia probabilistica: 67,57%.
+Referencia de 25 numeros: 67,57%.
 
 </small>
 
@@ -1251,7 +1515,9 @@ padding:8px;
 border-radius:7px">
 
 <b style="color:#38bdf8">
+
 GIRO ${H.length+1} - ATUAL
+
 </b>
 
 <div style="margin:5px 0">
@@ -1262,7 +1528,8 @@ ${a.target===null?
 
 </div>
 
-${a.best.slice(0,2).map(formation).join("")}
+${a.best.slice(0,3)
+.map(formation).join("")}
 
 ${a.target!==null?
 groupView(a.groups):
@@ -1294,12 +1561,31 @@ justify-content:space-between">
 <div style="margin:6px 0">
 
 <b>
+
 ${r.patterns.map(s=>names[s.m]).join(" + ")}
+
 </b>
 
 </div>
 
 <div>Terminal T${r.t}</div>
+
+${r.altHit!==null?`
+
+<div style="
+display:flex;
+justify-content:space-between;
+margin:5px 0;
+padding:6px;
+background:#172334">
+
+<b>SEXTA CASA</b>
+
+${resultText(r.altHit)}
+
+</div>
+
+`:""}
 
 <div style="
 display:flex;
@@ -1307,6 +1593,7 @@ justify-content:space-between;
 margin:4px 0">
 
 <span>SECO</span>
+
 ${resultText(r.dry)}
 
 </div>
@@ -1317,6 +1604,7 @@ justify-content:space-between;
 margin:4px 0">
 
 <span>1 VIZINHO</span>
+
 ${resultText(r.one)}
 
 </div>
@@ -1327,6 +1615,7 @@ justify-content:space-between;
 margin:4px 0">
 
 <span>2 VIZINHOS</span>
+
 ${resultText(r.two)}
 
 </div>
@@ -1337,24 +1626,33 @@ justify-content:space-between;
 margin:4px 0">
 
 <b>25 NUMEROS</b>
+
 ${resultText(r.hit25)}
 
 </div>
 
-${r.patterns.slice(0,1).map(formation).join("")}
+${r.patterns.slice(0,1)
+.map(formation).join("")}
 
 <details>
 
 <summary>VER TODOS OS DETALHES</summary>
 
-${r.patterns.slice(1).map(formation).join("")}
+${r.patterns.slice(1)
+.map(formation).join("")}
 
 <div>
-Alvos: ${r.centers.map(n=>ball(n,true)).join("")}
+
+Alvos:
+${r.centers.map(n=>ball(n,true)).join("")}
+
 </div>
 
 <div>
-Cobertura: ${r.numbers.map(n=>ball(n)).join("")}
+
+Cobertura:
+${r.numbers.map(n=>ball(n)).join("")}
+
 </div>
 
 </details>
@@ -1388,7 +1686,9 @@ width:${100*r.score/Math.max(1,a.ranking[0].score)}%">
 </div>
 
 <span>
-${r.score} pts / ${r.motors} M
+
+${r.score.toFixed(1)} pts / ${r.motors} M
+
 </span>
 
 </div>
@@ -1447,6 +1747,7 @@ if(reverse)nums.reverse();
 if(!nums.length)return;
 
 H=nums;
+
 cache.clear();
 
 $("import").value="";
@@ -1472,6 +1773,7 @@ render();
 $("undo").onclick=()=>{
 
 H.pop();
+
 render();
 
 };
@@ -1481,7 +1783,9 @@ $("clear").onclick=()=>{
 if(confirm("Limpar todo o historico?")){
 
 H=[];
+
 cache.clear();
+
 render();
 
 }
