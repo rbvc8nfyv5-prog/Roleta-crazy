@@ -3,6 +3,7 @@ javascript:(()=>{
 
 const ID="vitoria-duplas-app";
 const STORAGE="vitoria-duplas-v1";
+const SIZE=8;
 
 if(document.getElementById(ID)){
   document.getElementById(ID).remove();
@@ -18,14 +19,14 @@ const RED=new Set([
   1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36
 ]);
 
-const COVER=Array.from({length:10},(_,t)=>{
-  const s=new Set();
+const COVER=Array.from({length:10},(_,terminal)=>{
+  const set=new Set();
   W.forEach((n,i)=>{
-    if(n%10===t){
-      [-1,0,1].forEach(k=>s.add(W[(i+k+37)%37]));
+    if(n%10===terminal){
+      [-1,0,1].forEach(k=>set.add(W[(i+k+37)%37]));
     }
   });
-  return s;
+  return set;
 });
 
 const PAIRS=[];
@@ -40,21 +41,23 @@ for(let a=0;a<10;a++){
 
 function best(numbers){
   if(!numbers.length)return null;
+
   const ranked=PAIRS.map(p=>({
     pair:p.pair.slice(),
     cover:p.cover,
     hits:numbers.filter(n=>p.cover.has(n)).length
   }));
+
   ranked.sort((a,b)=>
     b.hits-a.hits ||
     a.cover.size-b.cover.size ||
     a.pair[0]-b.pair[0] ||
     a.pair[1]-b.pair[1]
   );
-  const winner=ranked[0];
+
   return {
-    ...winner,
-    ties:ranked.filter(p=>p.hits===winner.hits).length
+    ...ranked[0],
+    ties:ranked.filter(p=>p.hits===ranked[0].hits).length
   };
 }
 
@@ -124,7 +127,7 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{
 }
 .app{
   height:100%;
-  max-width:760px;
+  max-width:800px;
   margin:auto;
   display:flex;
   flex-direction:column;
@@ -159,7 +162,12 @@ select{
   border-radius:8px;
   border:1px solid #414155;
 }
-.import-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.import-controls{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-top:8px;
+}
 .active{
   border:1px solid #65e5c1;
   background:#152a28;
@@ -167,13 +175,17 @@ select{
   padding:12px;
   margin-bottom:10px;
 }
-.active .pair{
+.pair{
   font-size:34px;
   font-weight:bold;
   color:#a5ffb1;
   margin:5px 0;
 }
-.small{font-size:14px;color:#bfc1d2;line-height:1.4}
+.small{
+  font-size:14px;
+  color:#bfc1d2;
+  line-height:1.4;
+}
 .stats{margin:10px 0;font-size:14px;color:#d6d8e5}
 .block{
   background:#1a1a29;
@@ -191,18 +203,26 @@ select{
   flex-wrap:wrap;
   margin-bottom:10px;
 }
-.block-pair{color:#d7ff79;font-weight:bold;font-size:21px}
-.numbers{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.block-pair{
+  color:#d7ff79;
+  font-weight:bold;
+  font-size:21px;
+}
+.numbers{
+  display:grid;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+  gap:4px;
+}
 .cell{
   min-width:0;
   border:1px solid #55556b;
-  border-radius:8px;
-  padding:7px 2px;
+  border-radius:7px;
+  padding:7px 1px;
   text-align:center;
 }
 .cell.g{border:2px solid #75f169}
 .cell.l{border:2px solid #ffb54c}
-.num{font-size:24px;font-weight:bold}
+.num{font-size:22px;font-weight:bold}
 .red{color:#ff656a}
 .black{color:#f7f7ff}
 .zero{color:#4fdfa1}
@@ -215,6 +235,7 @@ select{
   font-size:13px;
   color:#bfc1d2;
   line-height:1.4;
+  overflow-wrap:anywhere;
 }
 .keyboard{
   padding:10px 12px max(10px,env(safe-area-inset-bottom));
@@ -242,6 +263,10 @@ select{
   min-height:18px;
   margin-bottom:8px;
 }
+@media(max-width:380px){
+  .num{font-size:19px}
+  .numbers{gap:3px}
+}
 @media(max-height:650px){
   .key{min-height:30px;font-size:17px}
   header{padding:7px 12px}
@@ -251,7 +276,7 @@ select{
 
 <div class="app">
   <header>
-    <h1>Vitória Duplas</h1>
+    <h1>Vitória Duplas · 8</h1>
     <button class="close" id="close" aria-label="Fechar">×</button>
   </header>
 
@@ -274,7 +299,7 @@ select{
       </div>
       <p class="small">
         A importação substitui o histórico.
-        Os blocos começam pelo número mais antigo.
+        Os blocos de 8 começam pelo número mais antigo.
       </p>
     </details>
 
@@ -282,9 +307,10 @@ select{
     <div id="active" class="active"></div>
     <div id="stats" class="stats"></div>
     <div id="blocks"></div>
+
     <p class="small">
-      G/L compara cada inserção com a dupla que estava
-      mostrada antes dela. O ajuste do bloco é retrospectivo.
+      G/L usa a dupla mostrada antes da inserção e permanece
+      registrado. O ajuste do bloco usa os números já recebidos.
     </p>
   </div>
 
@@ -310,13 +336,12 @@ function save(){
     storageError=false;
   }catch(e){
     storageError=true;
-    message("O navegador não permitiu salvar. Mantenha este quadro aberto.");
   }
 }
 
 function current(){
   if(!rows.length)return null;
-  const start=Math.floor((rows.length-1)/6)*6;
+  const start=Math.floor((rows.length-1)/SIZE)*SIZE;
   return best(rows.slice(start).map(r=>r.n));
 }
 
@@ -337,27 +362,23 @@ function add(n){
 
 function render(){
   const active=current();
-  const remainder=rows.length%6;
+  const remainder=rows.length%SIZE;
 
-  if(!active){
-    $("active").innerHTML=`
-      <div class="small">Insira o primeiro número</div>
-      <div class="pair">— + —</div>
-      <div class="small">
-        Blocos de 6 · dois terminais · 1 vizinho por lado
-      </div>`;
-  }else{
-    $("active").innerHTML=`
-      <div class="small">Dupla para conferir a próxima inserção</div>
-      <div class="pair">
-        ${active.pair[0]} + ${active.pair[1]}
-      </div>
-      <div class="small">
-        ${remainder
-          ?`Bloco aberto: ${remainder}/6. A dupla pode mudar.`
-          :"Bloco fechado. Esta dupla vale até a próxima inserção."}
-      </div>`;
-  }
+  $("active").innerHTML=active?`
+    <div class="small">Dupla para conferir a próxima inserção</div>
+    <div class="pair">${active.pair.join(" + ")}</div>
+    <div class="small">
+      ${remainder
+        ?`Bloco aberto: ${remainder}/8. A dupla pode mudar.`
+        :"Bloco fechado: 8/8. Esta dupla vale até a próxima inserção."}
+    </div>
+  `:`
+    <div class="small">Insira o primeiro número</div>
+    <div class="pair">— + —</div>
+    <div class="small">
+      Blocos de 8 · dois terminais · 1 vizinho por lado
+    </div>
+  `;
 
   const evaluated=rows.filter(r=>r.before!==null);
   const greens=evaluated.filter(r=>r.green).length;
@@ -365,16 +386,17 @@ function render(){
 
   $("stats").textContent=
     `${rows.length} números · `+
-    `${Math.floor(rows.length/6)} blocos completos · `+
+    `${Math.floor(rows.length/SIZE)} blocos completos · `+
     `Inserções conferidas: ${greens} G / ${losses} L`;
 
   const cards=[];
 
-  for(let start=0;start<rows.length;start+=6){
-    const part=rows.slice(start,start+6);
+  for(let start=0;start<rows.length;start+=SIZE){
+    const part=rows.slice(start,start+SIZE);
     const fitted=best(part.map(r=>r.n));
-    const blockId=Math.floor(start/6)+1;
-    const open=part.length<6;
+    const blockId=Math.floor(start/SIZE)+1;
+    const open=part.length<SIZE;
+
     const cells=part.slice().reverse().map(r=>{
       const cls=r.before===null?"":r.green?"g":"l";
       const mark=r.before===null?"—":r.green?"G":"L";
@@ -389,8 +411,12 @@ function render(){
         </div>`;
     });
 
-    while(cells.length<6){
-      cells.push('<div class="cell empty"><div class="num">—</div></div>');
+    while(cells.length<SIZE){
+      cells.push(`
+        <div class="cell empty">
+          <div class="num">—</div>
+          <div class="mark">—</div>
+        </div>`);
     }
 
     const previous=part.slice().reverse().map(r=>
@@ -400,7 +426,9 @@ function render(){
     cards.push(`
       <section class="block ${open?"open":""}">
         <div class="block-head">
-          <strong>B${blockId} · ${open?"aberto":"fechado"}</strong>
+          <strong>
+            B${blockId} · ${open?`${part.length}/8`:"fechado"}
+          </strong>
           <span class="block-pair">
             ${fitted.pair.join(" + ")}${fitted.ties>1?" *":""}
           </span>
@@ -408,14 +436,18 @@ function render(){
             Ajuste: ${fitted.hits}/${part.length}
           </span>
         </div>
+
         <div class="numbers">${cells.join("")}</div>
+
         <div class="before">
-          Duplas antes de cada número, na mesma ordem:<br>
+          Duplas anteriores, na mesma ordem dos números:<br>
           ${previous.join(" · ")}
         </div>
-        ${fitted.ties>1
-          ?'<div class="small">* Empate: menor cobertura; depois ordem numérica.</div>'
-          :""}
+
+        ${fitted.ties>1?`
+          <div class="small">
+            * Empate: menor cobertura; depois ordem numérica.
+          </div>`:""}
       </section>`);
   }
 
@@ -423,7 +455,7 @@ function render(){
     '<p class="small">O histórico aparecerá aqui.</p>';
 
   if(storageError){
-    message("Histórico sem salvamento disponível neste navegador.");
+    message("O navegador não permitiu salvar. Mantenha este quadro aberto.");
   }
 }
 
@@ -455,12 +487,14 @@ $("clear").addEventListener("click",()=>{
 
 $("import").addEventListener("click",()=>{
   const input=$("history").value.trim();
+
   if(!input){
     message("Cole o histórico primeiro.");
     return;
   }
 
   const tokens=input.split(/[\s,;|]+/).filter(Boolean);
+
   if(tokens.some(t=>!/^\d{1,2}$/.test(t)||Number(t)>36)){
     message("Use somente números de 0 a 36, separados por espaço ou vírgula.");
     return;
@@ -482,7 +516,7 @@ $("import").addEventListener("click",()=>{
   message("");
   save();
   render();
-  message(`${rows.length} números importados.`);
+  if(!storageError)message(`${rows.length} números importados.`);
   $("history").value="";
 });
 
