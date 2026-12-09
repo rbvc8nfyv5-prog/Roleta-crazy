@@ -1,1688 +1,492 @@
-
 javascript:(()=>{
-const ID="VITORIA_DINAMICA_V35";
+"use strict";
+
+const ID="vitoria-duplas-app";
+const STORAGE="vitoria-duplas-v1";
 
 if(document.getElementById(ID)){
-document.getElementById(ID).remove();
-return;
+  document.getElementById(ID).remove();
+  return;
 }
 
-const W=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
+const W=[
+  0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,
+  23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26
+];
 
-const R=n=>Array.from({length:n},(_,i)=>i);
-const mod=(n,m)=>((n%m)+m)%m;
-const D=[-1,0,1];
-const G=[-2,-1,0,1,2];
+const RED=new Set([
+  1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36
+]);
 
-const MIN=6;
-const WINDOW=14;
+const COVER=Array.from({length:10},(_,t)=>{
+  const s=new Set();
+  W.forEach((n,i)=>{
+    if(n%10===t){
+      [-1,0,1].forEach(k=>s.add(W[(i+k+37)%37]));
+    }
+  });
+  return s;
+});
 
-const POS=R(37).map(n=>W.indexOf(n));
+const PAIRS=[];
+for(let a=0;a<10;a++){
+  for(let b=a+1;b<10;b++){
+    PAIRS.push({
+      pair:[a,b],
+      cover:new Set([...COVER[a],...COVER[b]])
+    });
+  }
+}
 
-const neighbor=(n,d)=>
-W[mod(POS[n]+d,37)];
+function best(numbers){
+  if(!numbers.length)return null;
+  const ranked=PAIRS.map(p=>({
+    pair:p.pair.slice(),
+    cover:p.cover,
+    hits:numbers.filter(n=>p.cover.has(n)).length
+  }));
+  ranked.sort((a,b)=>
+    b.hits-a.hits ||
+    a.cover.size-b.cover.size ||
+    a.pair[0]-b.pair[0] ||
+    a.pair[1]-b.pair[1]
+  );
+  const winner=ranked[0];
+  return {
+    ...winner,
+    ties:ranked.filter(p=>p.hits===winner.hits).length
+  };
+}
 
-const exact=(n,d)=>
-neighbor(n,d)%10;
+function covers(pair,n){
+  return COVER[pair[0]].has(n)||COVER[pair[1]].has(n);
+}
 
-const TS=R(37).map(n=>
-[...new Set(D.map(d=>exact(n,d)))]);
-
-const has=(n,t)=>TS[n].includes(t);
-
-const covered=(n,t,r)=>
-D.some(d=>Math.abs(d)<=r&&exact(n,d)===t);
-
-const signed=d=>d>0?"+"+d:String(d);
-
-const refName=d=>
-d===0?"SECO":"V1 "+signed(d);
-
-const names={
-REP:"REPETICAO",
-ALT:"ALTERNANCIA",
-FIX:"REPETICAO FISICA",
-BLO:"DUPLAS E BLOCOS",
-RET:"QUEBRA E RETORNO",
-DIR:"SUBIDA E DESCIDA",
-HIS:"HISTORICO",
-SEQ:"DESLOCAMENTO",
-TRE:"TENDENCIA"
-};
-
-let H=[];
-let mode="AUTO";
-let useTrend=true;
+let rows=[];
+let storageError=false;
 
 try{
-for(let key of [
-ID,
-"VITORIA_DINAMICA_V34",
-"VITORIA_DINAMICA_V33",
-"VITORIA_DINAMICA_V32",
-"VITORIA_DINAMICA_V31",
-"VITORIA_DINAMICA_V3",
-"VITORIA_DINAMICA_V2",
-"VITORIA_DINAMICA"
-]){
-let saved=localStorage.getItem(key);
-if(saved!==null){
-H=JSON.parse(saved);
-break;
-}
-}
-}catch(e){}
-
-if(!Array.isArray(H))H=[];
-
-H=H.filter(n=>
-Number.isInteger(n)&&n>=0&&n<=36
-);
-
-/* TENDENCIA - SOMENTE SECO E V1 */
-
-const baseline=R(10).map(t=>[
-W.filter(n=>n%10===t).length/37,
-W.filter(n=>has(n,t)).length/37
-]);
-
-function trend(history){
-
-let h=history.slice(-WINDOW);
-
-let ranking=R(10).map(t=>{
-
-let dry=h.filter(n=>n%10===t).length;
-let one=h.filter(n=>has(n,t)).length;
-
-let physical=D.map(d=>({
-d,
-count:h.filter(n=>exact(n,d)===t).length
-}));
-
-let score=
-3*(dry-h.length*baseline[t][0])+
-2*(one-h.length*baseline[t][1]);
-
-return{t,dry,one,physical,score};
-
-}).sort((a,b)=>
-b.score-a.score||
-b.dry-a.dry||
-b.one-a.one||
-a.t-b.t
-);
-
-return{
-ranking,
-top:h.length===WINDOW?ranking.slice(0,2):[],
-recent:h
-};
-
+  const saved=JSON.parse(localStorage.getItem(STORAGE)||"[]");
+  if(Array.isArray(saved)){
+    rows=saved.filter(r=>
+      r &&
+      Number.isInteger(r.n) &&
+      r.n>=0 && r.n<=36 &&
+      (r.before===null || (
+        Array.isArray(r.before) &&
+        r.before.length===2 &&
+        r.before.every(t=>Number.isInteger(t)&&t>=0&&t<=9) &&
+        r.before[0]<r.before[1]
+      ))
+    ).map(r=>({
+      n:r.n,
+      before:r.before?r.before.slice():null,
+      green:r.before?covers(r.before,r.n):null
+    }));
+  }
+}catch(e){
+  storageError=true;
 }
 
-/* REFERENCIAS FIXAS */
+const root=document.createElement("div");
+root.id=ID;
+root.attachShadow({mode:"open"});
+document.documentElement.appendChild(root);
 
-const pairs=[
-[0,0],
-[-1,-1],
-[1,1],
-[-1,1],
-[1,-1]
-];
-
-/* MOTOR CENTRAL */
-
-function analyze(history,selected="AUTO",adjust=true){
-
-let h=history.slice(-WINDOW);
-let L=h.length;
-let signals=[];
-let tr=trend(h);
-
-function add(s){
-
-/* REGRA GLOBAL DE FECHAMENTO */
-
-if(!Number.isInteger(s.closing))return;
-
-if(s.closing<MIN)return;
-
-if(s.closing>WINDOW+1)return;
-
-if(s.nums.length!==s.closing-1)return;
-
-if(s.nums.length>L)return;
-
-if(s.t<0||s.t>9)return;
-
-if(!D.includes(s.expectedOffset))return;
-
-if(s.dir.some(d=>d!==null&&!D.includes(d)))return;
-
-if(selected!=="AUTO"&&selected!==s.m)return;
-
-signals.push(s);
-
+root.shadowRoot.innerHTML=`
+<style>
+:host{
+  all:initial;
+  position:fixed;
+  inset:0;
+  z-index:2147483647;
+  display:block;
+  background:#10101a;
+  color:#f5f7ff;
+  font-family:Arial,sans-serif;
+  font-size:16px;
 }
-
-/* VALIDACAO DE FORMACOES COMPLETAS
-   MENOS A ULTIMA CASA */
-
-function template(m,pattern,desc,weight){
-
-let closing=pattern.length;
-
-if(closing<MIN||closing-1>L)return;
-
-let nums=h.slice(-(closing-1));
-
-for(let dirs of pairs){
-
-let values=[null,null];
-let valid=true;
-
-for(let i=0;i<nums.length;i++){
-
-let symbol=pattern[i];
-let t=exact(nums[i],dirs[symbol]);
-
-if(values[symbol]===null){
-values[symbol]=t;
-}else if(values[symbol]!==t){
-valid=false;
-break;
+*{box-sizing:border-box}
+button,textarea,select{font:inherit}
+button{
+  cursor:pointer;
+  touch-action:manipulation;
+  border:1px solid #414155;
+  border-radius:10px;
+  background:#252536;
+  color:#fff;
+  min-height:42px;
+  padding:8px 12px;
 }
-
+button:active{filter:brightness(1.4)}
+button:focus-visible,textarea:focus-visible,select:focus-visible{
+  outline:3px solid #65e5c1;
 }
-
-if(!valid)continue;
-
-if(values.some(v=>v===null))continue;
-
-if(values[0]===values[1])continue;
-
-let symbol=pattern[closing-1];
-
-add({
-m,
-t:values[symbol],
-w:weight,
-desc,
-closing,
-nums,
-terms:pattern.slice(0,-1).map(p=>values[p]),
-dir:pattern.slice(0,-1).map(p=>dirs[p]),
-expectedOffset:dirs[symbol]
-});
-
+.app{
+  height:100%;
+  max-width:760px;
+  margin:auto;
+  display:flex;
+  flex-direction:column;
 }
-
+header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:12px;
 }
-
-/* MOTOR 1 - REPETICAO
-   MINIMO DE CINCO CASAS OBSERVADAS */
-
-for(let d of D){
-
-for(let closing=6;closing<=15;closing++){
-
-if(L<closing-1)continue;
-
-let nums=h.slice(-(closing-1));
-let t=exact(nums[0],d);
-
-if(!nums.every(n=>exact(n,d)===t))continue;
-
-add({
-m:"REP",
-t,
-w:closing,
-desc:"REPETICAO CONTINUA",
-closing,
-nums,
-terms:nums.map(()=>t),
-dir:nums.map(()=>d),
-expectedOffset:d
-});
-
+h1{font-size:20px;margin:0}
+.close{font-size:20px;min-width:42px}
+.scroll{flex:1;overflow:auto;padding:0 12px 12px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+details{margin-bottom:12px}
+summary{cursor:pointer;padding:10px 0}
+textarea{
+  width:100%;
+  min-height:90px;
+  resize:vertical;
+  background:#191925;
+  color:#fff;
+  border:1px solid #414155;
+  border-radius:10px;
+  padding:10px;
 }
-
+select{
+  max-width:100%;
+  background:#252536;
+  color:#fff;
+  padding:10px;
+  border-radius:8px;
+  border:1px solid #414155;
 }
-
-/* MOTOR 2 - ALTERNANCIA DE DOIS TERMINAIS */
-
-for(let closing of [6,8,10,12,14]){
-
-template(
-"ALT",
-R(closing).map(i=>i%2),
-"ALTERNANCIA SIMPLES",
-closing+2
-);
-
+.import-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.active{
+  border:1px solid #65e5c1;
+  background:#152a28;
+  border-radius:12px;
+  padding:12px;
+  margin-bottom:10px;
 }
-
-/* MOTOR 3 - REPETICAO FISICA
-   INTERVALOS 1, 2 E 3 */
-
-for(let step of [1,2,3]){
-
-let closing=step===1?6:step*3;
-
-if(L<closing-1)continue;
-
-let nums=h.slice(-(closing-1));
-
-let positions=R(closing-1)
-.filter(i=>(i+1)%step===0);
-
-for(let d of D){
-
-let t=exact(nums[positions[0]],d);
-
-if(!positions.every(i=>
-exact(nums[i],d)===t
-))continue;
-
-add({
-m:"FIX",
-t,
-w:step===1?7:6,
-desc:"REPETICAO FISICA / INTERVALO "+step,
-closing,
-nums,
-terms:nums.map((n,i)=>
-positions.includes(i)?t:null),
-dir:nums.map((n,i)=>
-positions.includes(i)?d:null),
-expectedOffset:d
-});
-
+.active .pair{
+  font-size:34px;
+  font-weight:bold;
+  color:#a5ffb1;
+  margin:5px 0;
 }
-
+.small{font-size:14px;color:#bfc1d2;line-height:1.4}
+.stats{margin:10px 0;font-size:14px;color:#d6d8e5}
+.block{
+  background:#1a1a29;
+  border:1px solid #45455a;
+  border-radius:12px;
+  padding:10px;
+  margin-bottom:10px;
 }
-
-/* MOTOR 4 - DUPLAS E BLOCOS
-   FECHAMENTO ANTES DO ULTIMO ELEMENTO */
-
-for(let size of [2,3,4,5]){
-
-for(let blocks=2;blocks<=7;blocks++){
-
-let closing=size*blocks;
-
-if(closing<MIN||closing>15)continue;
-
-let pattern=R(closing).map(i=>
-Math.floor(i/size)%2);
-
-template(
-"BLO",
-pattern,
-"BLOCOS DE "+size+" / "+blocks+" BLOCOS",
-closing+1
-);
-
+.block.open{border-color:#65e5c1}
+.block-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
 }
-
+.block-pair{color:#d7ff79;font-weight:bold;font-size:21px}
+.numbers{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.cell{
+  min-width:0;
+  border:1px solid #55556b;
+  border-radius:8px;
+  padding:7px 2px;
+  text-align:center;
 }
-
-/* MOTOR 5 - QUEBRA E RETORNO
-   A... B... A... FECHAMENTO DE B */
-
-for(let left=2;left<=5;left++){
-
-for(let gap=1;gap<=3;gap++){
-
-for(let right=2;right<=5;right++){
-
-let closing=left+gap+right+1;
-
-if(closing<MIN||closing>15)continue;
-
-let pattern=[
-...Array(left).fill(0),
-...Array(gap).fill(1),
-...Array(right).fill(0),
-1
-];
-
-template(
-"RET",
-pattern,
-"QUEBRA E RETORNO "+left+"/"+gap+"/"+right,
-Math.min(left,right)+5
-);
-
+.cell.g{border:2px solid #75f169}
+.cell.l{border:2px solid #ffb54c}
+.num{font-size:24px;font-weight:bold}
+.red{color:#ff656a}
+.black{color:#f7f7ff}
+.zero{color:#4fdfa1}
+.mark{font-size:13px;margin-top:4px;color:#bfc1d2}
+.g .mark{color:#75f169}
+.l .mark{color:#ffb54c}
+.empty{opacity:.3}
+.before{
+  margin-top:8px;
+  font-size:13px;
+  color:#bfc1d2;
+  line-height:1.4;
 }
-
+.keyboard{
+  padding:10px 12px max(10px,env(safe-area-inset-bottom));
+  background:#151520;
+  border-top:1px solid #39394d;
 }
-
+.keys{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.key{
+  min-height:38px;
+  padding:5px;
+  border-radius:7px;
+  font-size:19px;
+  font-weight:bold;
 }
-
-/* MOTOR 6 - DIRECAO FISICA
-   APENAS PRIMEIROS VIZINHOS */
-
-const paths=[
-[-1,0,1,0,-1,0],
-[1,0,-1,0,1,0],
-[-1,1,-1,1,-1,1],
-[1,-1,1,-1,1,-1],
-[-1,0,1,-1,0,1],
-[1,0,-1,1,0,-1],
-[-1,-1,1,1,-1,-1],
-[1,1,-1,-1,1,1],
-[-1,-1,1,1,-1,-1,1,1],
-[1,1,-1,-1,1,1,-1,-1]
-];
-
-for(let path of paths){
-
-let closing=path.length;
-
-if(L<closing-1)continue;
-
-let nums=h.slice(-(closing-1));
-
-let t=exact(nums[0],path[0]);
-
-if(!nums.every((n,i)=>
-exact(n,path[i])===t
-))continue;
-
-add({
-m:"DIR",
-t,
-w:closing+2,
-desc:"DIRECAO "+path.map(signed).join(" > "),
-closing,
-nums,
-terms:nums.map(()=>t),
-dir:path.slice(0,-1),
-expectedOffset:path[closing-1]
-});
-
+.key.red{background:#432028}
+.key.black{background:#292936}
+.key.zero{
+  grid-column:1/-1;
+  background:#154535;
+  color:#9bffd0;
 }
-
-/* MOTOR 7 - HISTORICO
-   SOMENTE DENTRO DOS 14 GIROS
-   MINIMO DE CINCO CORRESPONDENCIAS */
-
-for(let closing=6;closing<=14;closing++){
-
-let length=closing-1;
-
-if(L<length)continue;
-
-let nums=h.slice(-length);
-
-for(let lag=closing;lag<=L-length;lag++){
-
-let start=L-length-lag;
-let end=start+length;
-
-if(start<0||end>=L)continue;
-
-let ref=h.slice(start,end);
-let next=h[end];
-
-for(let d of D){
-
-let terms=nums.map(n=>exact(n,d));
-
-if(!ref.every((n,i)=>
-exact(n,d)===terms[i]
-))continue;
-
-add({
-m:"HIS",
-t:exact(next,d),
-w:closing,
-desc:"CORRESPONDENCIA HISTORICA EXATA",
-closing,
-nums,
-terms,
-dir:nums.map(()=>d),
-expectedOffset:d,
-ref
-});
-
+#message{
+  color:#ffcf81;
+  font-size:14px;
+  min-height:18px;
+  margin-bottom:8px;
 }
-
+@media(max-height:650px){
+  .key{min-height:30px;font-size:17px}
+  header{padding:7px 12px}
+  .keyboard{padding-top:6px}
 }
-
-}
-
-/* MOTOR 8 - DESLOCAMENTO
-   FECHAMENTO DO BLOCO SEGUINTE */
-
-for(let size of [1,2,3,4]){
-
-for(let blocks=2;blocks<=7;blocks++){
-
-let closing=size*blocks;
-
-if(closing<MIN||closing>15)continue;
-
-if(L<closing-1)continue;
-
-let nums=h.slice(-(closing-1));
-
-for(let direction of [-1,1]){
-
-for(let d of D){
-
-let first=exact(nums[0],d);
-
-let pattern=R(closing).map(i=>
-mod(first+direction*Math.floor(i/size),10));
-
-if(!nums.every((n,i)=>
-exact(n,d)===pattern[i]
-))continue;
-
-add({
-m:"SEQ",
-t:pattern[closing-1],
-w:closing,
-desc:(direction>0?"SUBIDA":"DESCIDA")+
-" / BLOCO "+size,
-closing,
-nums,
-terms:pattern.slice(0,-1),
-dir:nums.map(()=>d),
-expectedOffset:d
-});
-
-}
-
-}
-
-}
-
-}
-
-/* TENDENCIA NAO CRIA FECHAMENTO SOZINHA */
-
-if(selected==="TRE"){
-signals=[];
-}
-
-/* REMOVER DUPLICACOES */
-
-let unique=new Map();
-
-for(let s of signals){
-
-let key=[
-s.m,
-s.t,
-s.closing,
-s.expectedOffset,
-s.terms.join(","),
-s.dir.join(",")
-].join("|");
-
-let old=unique.get(key);
-
-if(!old||s.w>old.w)unique.set(key,s);
-
-}
-
-signals=[...unique.values()];
-
-/* RANKING DOS TERMINAIS */
-
-let ranking=R(10).map(t=>{
-
-let candidates=signals.filter(s=>s.t===t);
-
-let motors={};
-
-for(let s of candidates){
-
-if(!motors[s.m]||motors[s.m].w<s.w){
-motors[s.m]=s;
-}
-
-}
-
-let patterns=Object.values(motors)
-.sort((a,b)=>b.w-a.w);
-
-let base=patterns.reduce((sum,s)=>sum+s.w,0);
-
-let position=tr.top.findIndex(r=>r.t===t);
-
-let bonus=adjust&&base>0?
-position===0?2:
-position===1?1:0:0;
-
-return{
-t,
-base,
-bonus,
-score:base+bonus,
-patterns,
-motors:patterns.length
-};
-
-}).sort((a,b)=>
-b.score-a.score||
-b.motors-a.motors||
-a.t-b.t
-);
-
-let first=ranking[0];
-
-let tied=ranking.filter(r=>
-r.score===first.score&&r.motors===first.motors
-);
-
-let target=first.score>0&&tied.length===1?
-first.t:null;
-
-return{
-target,
-signals,
-ranking,
-trend:tr,
-best:target===null?[]:first.patterns,
-tied:tied.map(r=>r.t)
-};
-
-}
-
-/* GEOMETRIA - SEGUNDO VIZINHO
-   UTILIZADO SOMENTE NESTA FUNCAO */
-
-function build25(a){
-
-if(a.target===null){
-return{centers:[],groups:[],numbers:[]};
-}
-
-let score=R(37).map(n=>{
-
-let value=n%10===a.target?8:0;
-
-for(let d of D){
-
-let t=exact(n,d);
-
-let r=a.ranking.find(x=>x.t===t);
-
-value+=(r?.score||0)*(d===0?2:1);
-
-}
-
-for(let s of a.best){
-
-if(exact(n,s.expectedOffset)===s.t){
-value+=s.w;
-}
-
-}
-
-return value;
-
-});
-
-let bestScore=-Infinity;
-let centers=[];
-
-for(let start=0;start<37;start++){
-
-let order=R(37).map(i=>
-W[mod(start+i,37)]);
-
-let dp=R(38).map(()=>
-Array(6).fill(-Infinity));
-
-let path=R(38).map(()=>
-Array(6).fill(null));
-
-dp[0][0]=0;
-path[0][0]=[];
-
-for(let i=0;i<37;i++){
-
-for(let k=0;k<=5;k++){
-
-if(!Number.isFinite(dp[i][k]))continue;
-
-if(dp[i][k]>dp[i+1][k]){
-
-dp[i+1][k]=dp[i][k];
-path[i+1][k]=path[i][k];
-
-}
-
-if(k===5||i+5>37)continue;
-
-let group=order.slice(i,i+5);
-let center=group[2];
-
-let value=score[center]+
-group.reduce((sum,n)=>sum+score[n]*0.25,0);
-
-let v=dp[i][k]+value;
-
-if(v>dp[i+5][k+1]){
-
-dp[i+5][k+1]=v;
-
-path[i+5][k+1]=[
-...path[i][k],center
-];
-
-}
-
-}
-
-}
-
-if(dp[37][5]>bestScore){
-
-bestScore=dp[37][5];
-centers=path[37][5]||[];
-
-}
-
-}
-
-let groups=centers.map(n=>
-G.map(d=>neighbor(n,d)));
-
-let numbers=[...new Set(groups.flat())];
-
-return{centers,groups,numbers};
-
-}
-
-/* CACHE */
-
-let cache=new Map();
-
-function evaluate(h,selected,adjust){
-
-let recent=h.slice(-WINDOW);
-
-let key=[
-selected,
-adjust,
-recent.join(",")
-].join("|");
-
-if(cache.has(key))return cache.get(key);
-
-let a=analyze(recent,selected,adjust);
-
-let result={...a,...build25(a)};
-
-if(cache.size>4000)cache.clear();
-
-cache.set(key,result);
-
-return result;
-
-}
-
-/* VALIDACAO DO FECHAMENTO */
-
-function checkPattern(s,n){
-
-return exact(n,s.expectedOffset)===s.t;
-
-}
-
-/* SIMULACAO SEM CONSULTAR RESULTADO FUTURO */
-
-function simulate(h,selected,adjust){
-
-let log=[];
-
-let stats={
-dry:[0,0],
-one:[0,0],
-g25:[0,0],
-exact:[0,0]
-};
-
-let byMotor={};
-let byClosing={};
-
-for(let m of Object.keys(names)){
-byMotor[m]=[0,0];
-}
-
-for(let c=6;c<=15;c++){
-byClosing[c]=[0,0];
-}
-
-let skipped=0;
-
-function count(pair,hit){
-pair[hit?0:1]++;
-}
-
-function uniqueBest(candidates){
-
-if(!candidates.length)return null;
-
-let max=Math.max(...candidates.map(s=>s.w));
-
-let best=candidates.filter(s=>s.w===max);
-
-let keys=new Set(best.map(s=>
-s.t+":"+s.expectedOffset));
-
-return keys.size===1?best[0]:null;
-
-}
-
-for(let i=14;i<h.length;i++){
-
-let a=evaluate(
-h.slice(Math.max(0,i-WINDOW),i),
-selected,
-adjust
-);
-
-let n=h[i];
-
-for(let m of Object.keys(names)){
-
-let best=uniqueBest(
-a.signals.filter(s=>s.m===m)
-);
-
-if(best){
-
-count(byMotor[m],checkPattern(best,n));
-
-}
-
-}
-
-for(let c=6;c<=15;c++){
-
-let best=uniqueBest(
-a.signals.filter(s=>s.closing===c)
-);
-
-if(best){
-
-count(byClosing[c],checkPattern(best,n));
-
-}
-
-}
-
-if(a.target===null){
-
-skipped++;
-
-log.push({
-giro:i+1,
-n,
-skipped:true
-});
-
-continue;
-
-}
-
-let dry=n%10===a.target;
-let one=has(n,a.target);
-let hit25=a.numbers.includes(n);
-
-let primary=a.best[0];
-
-let exactHit=primary?
-checkPattern(primary,n):null;
-
-count(stats.dry,dry);
-count(stats.one,one);
-
-if(a.numbers.length===25){
-count(stats.g25,hit25);
-}
-
-if(exactHit!==null){
-count(stats.exact,exactHit);
-}
-
-log.push({
-giro:i+1,
-n,
-t:a.target,
-dry,
-one,
-hit25,
-exactHit,
-patterns:a.best,
-groups:a.groups,
-centers:a.centers,
-trend:a.trend.top
-});
-
-}
-
-return{
-stats,
-byMotor,
-byClosing,
-log,
-skipped
-};
-
-}
-
-/* INTERFACE */
-
-const panel=document.createElement("div");
-
-panel.id=ID;
-
-panel.style.cssText=`
-position:fixed;
-top:2%;
-left:2%;
-width:96%;
-max-width:580px;
-max-height:95vh;
-overflow:auto;
-background:#10151f;
-color:white;
-border:2px solid #38bdf8;
-border-radius:12px;
-padding:10px;
-z-index:2147483647;
-font:14px Arial,sans-serif;
-box-sizing:border-box;
+</style>
+
+<div class="app">
+  <header>
+    <h1>Vitória Duplas</h1>
+    <button class="close" id="close" aria-label="Fechar">×</button>
+  </header>
+
+  <div class="scroll">
+    <div class="tools">
+      <button id="undo">Apagar último</button>
+      <button id="clear">Limpar</button>
+    </div>
+
+    <details>
+      <summary>Importar histórico</summary>
+      <textarea id="history"
+        placeholder="Cole somente os números de 0 a 36"></textarea>
+      <div class="import-controls">
+        <select id="order">
+          <option value="newest">Mais recente primeiro</option>
+          <option value="oldest">Mais antigo primeiro</option>
+        </select>
+        <button id="import">Importar</button>
+      </div>
+      <p class="small">
+        A importação substitui o histórico.
+        Os blocos começam pelo número mais antigo.
+      </p>
+    </details>
+
+    <div id="message" role="status" aria-live="polite"></div>
+    <div id="active" class="active"></div>
+    <div id="stats" class="stats"></div>
+    <div id="blocks"></div>
+    <p class="small">
+      G/L compara cada inserção com a dupla que estava
+      mostrada antes dela. O ajuste do bloco é retrospectivo.
+    </p>
+  </div>
+
+  <div class="keyboard">
+    <div class="keys" id="keys"></div>
+  </div>
+</div>
 `;
 
-document.body.appendChild(panel);
+const $=id=>root.shadowRoot.getElementById(id);
 
-panel.innerHTML=`
-
-<div style="display:flex;justify-content:space-between">
-
-<b style="font-size:18px;color:#38bdf8">
-VITORIA DINAMICA V3.5
-</b>
-
-<button id="close">X</button>
-
-</div>
-
-<p style="color:#7dd3fc">
-FECHAMENTOS A PARTIR DA SEXTA CASA
-</p>
-
-<details>
-
-<summary>IMPORTAR HISTORICO</summary>
-
-<textarea id="import"
-style="width:100%;height:75px;box-sizing:border-box;background:#1e293b;color:white"
-placeholder="Cole os numeros"></textarea>
-
-<button id="normal">NORMAL - ANTIGO PRIMEIRO</button>
-
-<button id="reverse">INVERTIDO - RECENTE PRIMEIRO</button>
-
-</details>
-
-<div id="history"></div>
-
-<div id="trend"></div>
-
-<select id="mode"
-style="width:100%;padding:10px;background:#1e293b;color:white;margin:8px 0">
-
-<option value="AUTO">AUTOMATICO</option>
-
-${Object.entries(names).map(([k,v])=>
-`<option value="${k}">${v}</option>`
-).join("")}
-
-</select>
-
-<label style="display:block;margin:8px 0">
-
-<input type="checkbox" id="adjust" checked>
-
-CRUZAR COM TENDENCIA
-
-</label>
-
-<div id="current"></div>
-
-<div id="keys"
-style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:8px 0">
-</div>
-
-<div style="display:flex;gap:5px;flex-wrap:wrap">
-
-<button id="undo">APAGAR ULTIMO</button>
-
-<button id="copy">COPIAR</button>
-
-<button id="clear">LIMPAR</button>
-
-</div>
-
-<div id="stats"></div>
-
-<h3>LINHA DO TEMPO</h3>
-
-<div id="timeline"></div>
-
-<details>
-
-<summary>PLACAR POR MOTOR</summary>
-
-<div id="motorStats"></div>
-
-</details>
-
-<details>
-
-<summary>PLACAR POR CASA DE FECHAMENTO</summary>
-
-<div id="closingStats"></div>
-
-</details>
-
-<details>
-
-<summary>RANKING DOS TERMINAIS</summary>
-
-<div id="rank"></div>
-
-</details>
-
-<details>
-
-<summary>TODAS AS FORMACOES</summary>
-
-<div id="patterns"></div>
-
-</details>
-
-`;
-
-const $=s=>panel.querySelector("#"+s);
-
-const red=new Set([
-1,3,5,7,9,12,14,16,18,
-19,21,23,25,27,30,32,34,36
-]);
-
-const color=n=>
-n===0?"#15803d":
-red.has(n)?"#b91c1c":"#334155";
-
-const palette=[
-"#15803d","#2563eb","#7c3aed",
-"#b45309","#be185d","#0891b2",
-"#475569","#4d7c0f","#9333ea",
-"#b91c1c"
-];
-
-function ball(n,center=false){
-
-return `<span style="
-display:inline-flex;
-align-items:center;
-justify-content:center;
-width:29px;height:30px;
-margin:2px;
-background:${color(n)};
-border:${center?"2px solid #38bdf8":"1px solid #475569"};
-border-radius:5px;
-font-weight:bold;color:white">
-
-${n}
-
-</span>`;
-
+function color(n){
+  return n===0?"zero":RED.has(n)?"red":"black";
 }
 
-function formation(s,result=null){
-
-let cells=s.nums.map((n,i)=>{
-
-let t=s.terms[i];
-let d=s.dir[i];
-
-return `<div style="min-width:36px;text-align:center">
-
-<small>${i+1} CASA</small>
-
-${ball(n)}
-
-<div style="
-background:${t===null?"#475569":palette[t]};
-padding:5px 2px;
-border-radius:4px">
-
-${t===null?"X":"T"+t}
-
-</div>
-
-<small style="color:#94a3b8">
-
-${d===null?"-":refName(d)}
-
-</small>
-
-${s.ref?
-`<div style="color:#fbbf24">${s.ref[i]}</div>`:
-""}
-
-</div>`;
-
-}).join("");
-
-let bg=result===null?
-"#0369a1":
-checkPattern(s,result)?
-"#15803d":"#b91c1c";
-
-cells+=`
-
-<div style="
-min-width:45px;
-text-align:center;
-border:1px dashed #38bdf8;
-border-radius:5px;padding:3px">
-
-<small>${s.closing} CASA</small>
-
-<div style="
-background:${bg};
-padding:9px;
-margin:3px 0;
-border-radius:4px">
-
-${result===null?"?":result}
-
-</div>
-
-<b>T${s.t}</b>
-
-<div style="font-size:10px">
-
-${refName(s.expectedOffset)}
-
-</div>
-
-</div>
-
-`;
-
-let exactNumbers=W.filter(n=>
-exact(n,s.expectedOffset)===s.t);
-
-return `<div style="
-background:#1e293b;
-padding:8px;
-margin:6px 0;
-border-radius:7px">
-
-<b style="color:#7dd3fc">
-
-${names[s.m]}
-
-</b>
-
-<div>${s.desc}</div>
-
-<div style="color:#fbbf24;margin:5px 0">
-
-FECHAMENTO: ${s.closing} CASA
-
-</div>
-
-<div style="
-display:flex;
-gap:3px;
-overflow-x:auto;
-padding:5px 0">
-
-${cells}
-
-</div>
-
-<div>
-
-REFERENCIA EXATA: T${s.t} |
-${refName(s.expectedOffset)}
-
-</div>
-
-<div>
-
-${exactNumbers.map(n=>ball(n)).join("")}
-
-</div>
-
-</div>`;
-
-}
-
-function groupView(groups){
-
-return groups.map(g=>`
-
-<div style="display:flex;justify-content:center">
-
-${g.map((n,i)=>ball(n,i===2)).join("")}
-
-</div>
-
-`).join("");
-
-}
-
-function stat(label,pair){
-
-let [g,l]=pair;
-let total=g+l;
-
-return `<div style="
-background:#1e293b;
-padding:8px;
-margin:4px 0;
-border-radius:6px">
-
-<b>${label}</b>
-
-<div style="
-display:flex;
-justify-content:space-between;
-margin-top:5px">
-
-<span style="color:#4ade80">GREEN ${g}</span>
-
-<span style="color:#f87171">LOSS ${l}</span>
-
-<b>${total?
-(100*g/total).toFixed(2)+"%":
-"SEM TESTES"}</b>
-
-</div>
-
-</div>`;
-
-}
-
-function resultLine(label,hit){
-
-if(hit===null)return "";
-
-return `<div style="
-display:flex;
-justify-content:space-between;
-margin:5px 0">
-
-<span>${label}</span>
-
-<b style="color:${hit?"#4ade80":"#f87171"}">
-
-${hit?"GREEN":"LOSS"}
-
-</b>
-
-</div>`;
-
+function message(text){
+  $("message").textContent=text;
 }
 
 function save(){
+  try{
+    localStorage.setItem(STORAGE,JSON.stringify(rows));
+    storageError=false;
+  }catch(e){
+    storageError=true;
+    message("O navegador não permitiu salvar. Mantenha este quadro aberto.");
+  }
+}
 
-try{
+function current(){
+  if(!rows.length)return null;
+  const start=Math.floor((rows.length-1)/6)*6;
+  return best(rows.slice(start).map(r=>r.n));
+}
 
-localStorage.setItem(ID,JSON.stringify(H));
+function add(n){
+  const previous=current();
+  const pair=previous?previous.pair.slice():null;
 
-}catch(e){}
+  rows.push({
+    n,
+    before:pair,
+    green:pair?covers(pair,n):null
+  });
 
+  message("");
+  save();
+  render();
 }
 
 function render(){
-
-save();
-
-let a=evaluate(H,mode,useTrend);
-
-let sim=simulate(H,mode,useTrend);
-
-$("history").innerHTML=`
-
-<p><b>HISTORICO: ${H.length}</b></p>
-
-<div>
-
-${H.slice(-14).reverse().map(n=>ball(n)).join("")}
-
-</div>
-
-<small>Mais recente a esquerda</small>
-
-`;
-
-$("trend").innerHTML=`
-
-<div style="
-background:#172334;
-padding:10px;
-border-radius:8px;
-margin:8px 0">
-
-<b style="color:#38bdf8">
-
-TENDENCIA - ULTIMOS 14 GIROS
-
-</b>
-
-${a.trend.top.length?
-
-a.trend.top.map((r,i)=>`
-
-<div style="
-background:#1e293b;
-padding:8px;
-margin-top:6px;
-border-radius:5px">
-
-<b style="font-size:18px;color:#7dd3fc">
-
-${i+1} - T${r.t}
-
-</b>
-
-<div>
-
-SECO: ${r.dry}/14 |
-V1: ${r.one}/14
-
-</div>
-
-<div>
-
-${r.physical.map(p=>
-refName(p.d)+": "+p.count
-).join(" | ")}
-
-</div>
-
-</div>
-
-`).join(""):
-
-"AGUARDANDO 14 GIROS"}
-
-</div>
-
-`;
-
-let match=a.trend.top.some(r=>r.t===a.target);
-
-$("current").innerHTML=`
-
-<div style="
-background:#172334;
-border:1px solid #38bdf8;
-padding:10px;
-border-radius:9px">
-
-<b style="color:#38bdf8">
-
-PADRAO ATUAL - SIMULACAO
-
-</b>
-
-${a.target===null?
-
-`<h3>SEM FECHAMENTO SELECIONADO</h3>
-
-<small>
-
-${a.signals.length?
-"Formacoes concorrentes":
-"Nenhuma formacao valida"}
-
-</small>`:
-
-`<h2 style="text-align:center;color:#7dd3fc">
-
-TERMINAL T${a.target}
-
-</h2>
-
-<div style="text-align:center;color:${match?"#4ade80":"#fbbf24"}">
-
-${match?
-"COINCIDE COM A TENDENCIA":
-"FORA DA TENDENCIA"}
-
-</div>
-
-<b>TERMINAL SECO</b>
-
-<div>
-
-${W.filter(n=>n%10===a.target)
-.map(n=>ball(n)).join("")}
-
-</div>
-
-${a.best.slice(0,3)
-.map(s=>formation(s)).join("")}
-
-<hr style="border-color:#334155">
-
-<b>COBERTURA SIMULADA - 25 NUMEROS</b>
-
-<div style="text-align:center">
-
-${a.centers.map(n=>ball(n,true)).join("")}
-
-</div>
-
-${groupView(a.groups)}
-
-<div style="text-align:center;color:#7dd3fc">
-
-${a.numbers.length} NUMEROS DISTINTOS
-
-</div>`
-
+  const active=current();
+  const remainder=rows.length%6;
+
+  if(!active){
+    $("active").innerHTML=`
+      <div class="small">Insira o primeiro número</div>
+      <div class="pair">— + —</div>
+      <div class="small">
+        Blocos de 6 · dois terminais · 1 vizinho por lado
+      </div>`;
+  }else{
+    $("active").innerHTML=`
+      <div class="small">Dupla para conferir a próxima inserção</div>
+      <div class="pair">
+        ${active.pair[0]} + ${active.pair[1]}
+      </div>
+      <div class="small">
+        ${remainder
+          ?`Bloco aberto: ${remainder}/6. A dupla pode mudar.`
+          :"Bloco fechado. Esta dupla vale até a próxima inserção."}
+      </div>`;
+  }
+
+  const evaluated=rows.filter(r=>r.before!==null);
+  const greens=evaluated.filter(r=>r.green).length;
+  const losses=evaluated.length-greens;
+
+  $("stats").textContent=
+    `${rows.length} números · `+
+    `${Math.floor(rows.length/6)} blocos completos · `+
+    `Inserções conferidas: ${greens} G / ${losses} L`;
+
+  const cards=[];
+
+  for(let start=0;start<rows.length;start+=6){
+    const part=rows.slice(start,start+6);
+    const fitted=best(part.map(r=>r.n));
+    const blockId=Math.floor(start/6)+1;
+    const open=part.length<6;
+    const cells=part.slice().reverse().map(r=>{
+      const cls=r.before===null?"":r.green?"g":"l";
+      const mark=r.before===null?"—":r.green?"G":"L";
+      const title=r.before
+        ?`Dupla anterior: ${r.before.join(" + ")}`
+        :"Sem dupla anterior: importado ou primeiro número";
+
+      return `
+        <div class="cell ${cls}" title="${title}">
+          <div class="num ${color(r.n)}">${r.n}</div>
+          <div class="mark">${mark}</div>
+        </div>`;
+    });
+
+    while(cells.length<6){
+      cells.push('<div class="cell empty"><div class="num">—</div></div>');
+    }
+
+    const previous=part.slice().reverse().map(r=>
+      r.before?r.before.join("+"):"—"
+    );
+
+    cards.push(`
+      <section class="block ${open?"open":""}">
+        <div class="block-head">
+          <strong>B${blockId} · ${open?"aberto":"fechado"}</strong>
+          <span class="block-pair">
+            ${fitted.pair.join(" + ")}${fitted.ties>1?" *":""}
+          </span>
+          <span class="small">
+            Ajuste: ${fitted.hits}/${part.length}
+          </span>
+        </div>
+        <div class="numbers">${cells.join("")}</div>
+        <div class="before">
+          Duplas antes de cada número, na mesma ordem:<br>
+          ${previous.join(" · ")}
+        </div>
+        ${fitted.ties>1
+          ?'<div class="small">* Empate: menor cobertura; depois ordem numérica.</div>'
+          :""}
+      </section>`);
+  }
+
+  $("blocks").innerHTML=cards.reverse().join("")||
+    '<p class="small">O histórico aparecerá aqui.</p>';
+
+  if(storageError){
+    message("Histórico sem salvamento disponível neste navegador.");
+  }
 }
 
-</div>
-
-`;
-
-$("stats").innerHTML=`
-
-<h3>PLACAR DA SIMULACAO</h3>
-
-${stat("FECHAMENTO EXATO",sim.stats.exact)}
-
-${stat("TERMINAL SECO",sim.stats.dry)}
-
-${stat("TERMINAL + PRIMEIRO VIZINHO",sim.stats.one)}
-
-${stat("COBERTURA DE 25 NUMEROS",sim.stats.g25)}
-
-<small>
-
-Giros sem selecao: ${sim.skipped}
-
-<br>
-
-Probabilidade teorica de 25 numeros: 67,57%.
-
-</small>
-
-`;
-
-$("motorStats").innerHTML=
-Object.keys(names).map(m=>
-stat(names[m],sim.byMotor[m])
+$("keys").innerHTML=Array.from({length:37},(_,n)=>
+  `<button class="key ${color(n)}" data-n="${n}">${n}</button>`
 ).join("");
 
-$("closingStats").innerHTML=
-Object.entries(sim.byClosing).map(([c,p])=>
-stat("FECHAMENTO NA "+c+" CASA",p)
-).join("");
+$("keys").addEventListener("click",event=>{
+  const key=event.target.closest("button[data-n]");
+  if(key)add(Number(key.dataset.n));
+});
 
-$("timeline").innerHTML=`
+$("undo").addEventListener("click",()=>{
+  if(!rows.length)return;
+  rows.pop();
+  message("");
+  save();
+  render();
+});
 
-<div style="
-border:1px solid #38bdf8;
-padding:8px;
-border-radius:7px">
+$("clear").addEventListener("click",()=>{
+  if(!rows.length)return;
+  if(!confirm("Apagar todo o histórico do Vitória Duplas?"))return;
+  rows=[];
+  message("");
+  save();
+  render();
+});
 
-<b style="color:#38bdf8">
+$("import").addEventListener("click",()=>{
+  const input=$("history").value.trim();
+  if(!input){
+    message("Cole o histórico primeiro.");
+    return;
+  }
 
-GIRO ${H.length+1} - ATUAL
+  const tokens=input.split(/[\s,;|]+/).filter(Boolean);
+  if(tokens.some(t=>!/^\d{1,2}$/.test(t)||Number(t)>36)){
+    message("Use somente números de 0 a 36, separados por espaço ou vírgula.");
+    return;
+  }
 
-</b>
+  if(rows.length&&!confirm("Substituir o histórico atual pela importação?")){
+    return;
+  }
 
-<p>
+  let numbers=tokens.map(Number);
+  if($("order").value==="newest")numbers.reverse();
 
-${a.target===null?
-"SEM FECHAMENTO":
-"TERMINAL T"+a.target}
+  rows=numbers.map(n=>({
+    n,
+    before:null,
+    green:null
+  }));
 
-</p>
+  message("");
+  save();
+  render();
+  message(`${rows.length} números importados.`);
+  $("history").value="";
+});
 
-${a.best.slice(0,3)
-.map(s=>formation(s)).join("")}
-
-</div>
-
-`+
-
-sim.log.slice(-40).reverse().map(r=>{
-
-if(r.skipped){
-
-return `<div style="
-background:#1e293b;
-padding:8px;
-margin:5px 0;
-border-radius:6px">
-
-GIRO ${r.giro} | SAIU ${ball(r.n)}
-
-<div>SEM FECHAMENTO SELECIONADO</div>
-
-</div>`;
-
-}
-
-return `<div style="
-background:#1e293b;
-padding:9px;
-margin:6px 0;
-border-radius:7px;
-border-left:4px solid ${r.hit25?"#22c55e":"#ef4444"}">
-
-<div style="
-display:flex;
-justify-content:space-between">
-
-<b>GIRO ${r.giro}</b>
-
-<span>SAIU ${ball(r.n)}</span>
-
-</div>
-
-<div>
-
-TERMINAL T${r.t}
-
-</div>
-
-${resultLine("FECHAMENTO EXATO",r.exactHit)}
-
-${resultLine("SECO",r.dry)}
-
-${resultLine("PRIMEIRO VIZINHO",r.one)}
-
-${resultLine("25 NUMEROS",r.hit25)}
-
-${r.patterns.slice(0,1)
-.map(s=>formation(s,r.n)).join("")}
-
-<details>
-
-<summary>FORMACAO COMPLETA</summary>
-
-${r.patterns.slice(1)
-.map(s=>formation(s,r.n)).join("")}
-
-${groupView(r.groups)}
-
-</details>
-
-</div>`;
-
-}).join("");
-
-$("rank").innerHTML=a.ranking.map(r=>`
-
-<div style="
-display:flex;
-align-items:center;
-gap:6px;
-margin:5px 0">
-
-<b>T${r.t}</b>
-
-<div style="flex:1;background:#334155;height:16px">
-
-<div style="
-background:#0284c7;
-height:16px;
-width:${100*r.score/Math.max(1,a.ranking[0].score)}%">
-</div>
-
-</div>
-
-<span>${r.base} + ${r.bonus}</span>
-
-</div>
-
-`).join("");
-
-$("patterns").innerHTML=a.signals
-.slice()
-.sort((x,y)=>y.w-x.w)
-.slice(0,100)
-.map(s=>formation(s))
-.join("");
-
-}
-
-/* CONTROLES */
-
-for(let n=0;n<=36;n++){
-
-let b=document.createElement("button");
-
-b.textContent=n;
-
-b.style.cssText=`
-background:${color(n)};
-color:white;
-height:36px;
-border:1px solid #475569;
-border-radius:5px;
-font-weight:bold;
-`;
-
-b.onclick=()=>{
-
-H.push(n);
+$("close").addEventListener("click",()=>root.remove());
 
 render();
-
-};
-
-$("keys").appendChild(b);
-
-}
-
-function importHistory(reverse){
-
-let nums=($("import").value.match(/-?\d+/g)||[])
-.map(Number)
-.filter(n=>
-Number.isInteger(n)&&n>=0&&n<=36
-);
-
-if(reverse)nums.reverse();
-
-if(!nums.length)return;
-
-H=nums;
-
-cache.clear();
-
-$("import").value="";
-
-render();
-
-}
-
-$("normal").onclick=()=>importHistory(false);
-
-$("reverse").onclick=()=>importHistory(true);
-
-$("mode").onchange=()=>{
-
-mode=$("mode").value;
-
-render();
-
-};
-
-$("adjust").onchange=()=>{
-
-useTrend=$("adjust").checked;
-
-render();
-
-};
-
-$("undo").onclick=()=>{
-
-H.pop();
-
-render();
-
-};
-
-$("clear").onclick=()=>{
-
-if(confirm("Limpar todo o historico?")){
-
-H=[];
-
-cache.clear();
-
-render();
-
-}
-
-};
-
-$("copy").onclick=()=>{
-
-let txt=H.slice().reverse().join(" ");
-
-if(navigator.clipboard){
-
-navigator.clipboard.writeText(txt)
-.catch(()=>prompt("Copie:",txt));
-
-}else{
-
-prompt("Copie:",txt);
-
-}
-
-};
-
-$("close").onclick=()=>panel.remove();
-
-render();
-
 })();
