@@ -38,6 +38,46 @@ try{
   warning="Não foi possível recuperar o histórico salvo.";
 }
 
+function continuation(values){
+  const size=values.length;
+  if(!size)return null;
+
+  const a=values[size-4];
+  const b=values[size-3];
+  const c=values[size-2];
+  const d=values[size-1];
+
+  if(size>=4&&a===b&&c===d&&a!==c){
+    return d+(c-a);
+  }
+
+  if(size>=3&&b===c&&c!==d){
+    return d;
+  }
+
+  if(size>=3&&b===d&&b!==c){
+    return c;
+  }
+
+  if(size>=3&&c-b===d-c&&d!==c){
+    return d+(d-c);
+  }
+
+  if(size>=2&&c===d){
+    return d;
+  }
+
+  if(size>=2&&Math.abs(d-c)===2){
+    return (c+d)/2;
+  }
+
+  if(size>=2){
+    return d+(d-c);
+  }
+
+  return d;
+}
+
 function project(values,low){
   const result=[];
 
@@ -63,16 +103,23 @@ function project(values,low){
       if(candidates.length)break;
     }
 
-    const previous=result[result.length-1];
     const recent=result.slice(-8);
+    const target=continuation(recent);
+    const last=recent[recent.length-1];
+
     const count=n=>recent.filter(v=>v===n).length;
+
+    const transition=n=>recent.slice(1).filter(
+      (v,i)=>recent[i]===last&&v===n
+    ).length;
 
     candidates.sort((a,b)=>
       (
-        previous===undefined
+        target===null
           ?0
-          :Math.abs(a-previous)-Math.abs(b-previous)
+          :Math.abs(a-target)-Math.abs(b-target)
       )||
+      transition(b)-transition(a)||
       count(b)-count(a)||
       a-b
     );
