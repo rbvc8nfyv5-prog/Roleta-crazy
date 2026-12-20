@@ -38,80 +38,84 @@ try{
   warning="Não foi possível recuperar o histórico salvo.";
 }
 
-function continuation(values){
+function continuation(values,min=0,max=36){
   const size=values.length;
-  if(!size)return null;
-
   const a=values[size-4];
   const b=values[size-3];
   const c=values[size-2];
   const d=values[size-1];
 
+  let next=null;
+
   if(size>=4&&a===b&&c===d&&a!==c){
-    return d+(c-a);
+    next=d+(c-a);
+  }else if(size>=3&&b===c&&c!==d){
+    next=d;
+  }else if(size>=3&&b===d&&b!==c){
+    next=c;
+  }else if(size>=3&&c-b===d-c&&d!==c){
+    next=d+(d-c);
+  }else if(size>=2&&c===d){
+    next=d;
+  }else if(size>=2&&Math.abs(d-c)===2){
+    next=(c+d)/2;
   }
 
-  if(size>=3&&b===c&&c!==d){
-    return d;
-  }
-
-  if(size>=3&&b===d&&b!==c){
-    return c;
-  }
-
-  if(size>=3&&c-b===d-c&&d!==c){
-    return d+(d-c);
-  }
-
-  if(size>=2&&c===d){
-    return d;
-  }
-
-  if(size>=2&&Math.abs(d-c)===2){
-    return (c+d)/2;
-  }
-
-  if(size>=2){
-    return d+(d-c);
-  }
-
-  return d;
+  return Number.isInteger(next)&&next>=min&&next<=max
+    ?next
+    :null;
 }
 
 function project(values,low){
-  const result=[];
-
-  const fits=n=>low
-    ?n>=1&&n<=18
-    :n>=19&&n<=36;
+  const output=[];
+  const min=low?1:19;
+  const max=low?18:36;
+  const fits=n=>n>=min&&n<=max;
 
   for(const n of values){
+    const index=W.indexOf(n);
+    const options=new Map();
+
     if(fits(n)){
-      result.push(n);
-      continue;
+      options.set(n,0);
     }
 
-    const index=W.indexOf(n);
-    let candidates=[];
-
-    for(let radius=1;radius<=18;radius++){
-      candidates=[
+    for(let radius=1;radius<=2;radius++){
+      const neighbors=[
         W[(index-radius+37)%37],
         W[(index+radius)%37]
-      ].filter(fits);
+      ];
 
-      if(candidates.length)break;
+      for(const candidate of neighbors){
+        if(fits(candidate)&&!options.has(candidate)){
+          options.set(candidate,radius);
+        }
+      }
     }
 
-    const recent=result.slice(-8);
-    const target=continuation(recent);
-    const last=recent[recent.length-1];
+    for(let radius=3;!options.size&&radius<=18;radius++){
+      const neighbors=[
+        W[(index-radius+37)%37],
+        W[(index+radius)%37]
+      ];
 
-    const count=n=>recent.filter(v=>v===n).length;
+      for(const candidate of neighbors){
+        if(fits(candidate)){
+          options.set(candidate,radius);
+        }
+      }
+    }
+
+    const recent=output.slice(-8);
+    const target=continuation(recent,min,max);
+    const last=recent[recent.length-1];
 
     const transition=n=>recent.slice(1).filter(
       (v,i)=>recent[i]===last&&v===n
     ).length;
+
+    const count=n=>recent.filter(v=>v===n).length;
+    const candidates=[...options.keys()];
 
     candidates.sort((a,b)=>
       (
@@ -119,15 +123,21 @@ function project(values,low){
           ?0
           :Math.abs(a-target)-Math.abs(b-target)
       )||
+      (
+        target===null
+          ?options.get(a)-options.get(b)
+          :0
+      )||
       transition(b)-transition(a)||
       count(b)-count(a)||
+      options.get(a)-options.get(b)||
       a-b
     );
 
-    result.push(candidates[0]);
+    output.push(candidates[0]);
   }
 
-  return result;
+  return output;
 }
 
 const root=document.createElement("div");
@@ -224,18 +234,31 @@ select{
   padding:11px;
   margin-bottom:12px;
 }
-.title{
-  font-size:16px;
-  color:#d4d4e5;
-  margin-bottom:10px;
+.head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  white-space:nowrap;
+  margin-bottom:9px;
 }
+.title{font-size:16px;color:#d4d4e5}
+.parity{font-size:14px;color:#bfc5d6}
+.next{font-size:15px;color:#9affc2}
 .track{
   display:flex;
+  flex-wrap:nowrap;
   gap:5px;
   overflow-x:auto;
+  overflow-y:hidden;
   padding-bottom:4px;
   scrollbar-width:thin;
+  touch-action:pan-x;
+  cursor:grab;
+  user-select:none;
+  -webkit-user-select:none;
 }
+.track:active{cursor:grabbing}
 .chip{
   flex:0 0 39px;
   min-height:45px;
@@ -323,17 +346,29 @@ select{
     ></div>
 
     <div class="box">
-      <div class="title">Original</div>
+      <div class="head">
+        <span class="title">Original</span>
+        <span class="parity" id="original-parity"></span>
+        <strong class="next" id="original-next"></strong>
+      </div>
       <div class="track" id="original"></div>
     </div>
 
     <div class="box">
-      <div class="title">Baixos</div>
+      <div class="head">
+        <span class="title">Baixos</span>
+        <span class="parity" id="low-parity"></span>
+        <strong class="next" id="low-next"></strong>
+      </div>
       <div class="track" id="low"></div>
     </div>
 
     <div class="box">
-      <div class="title">Altos</div>
+      <div class="head">
+        <span class="title">Altos</span>
+        <span class="parity" id="high-parity"></span>
+        <strong class="next" id="high-next"></strong>
+      </div>
       <div class="track" id="high"></div>
     </div>
   </div>
@@ -360,13 +395,41 @@ function save(){
 }
 
 function fill(id,values){
+  const position=$(id).scrollLeft;
+
   $(id).innerHTML=values
-    .slice(-14)
+    .slice()
     .reverse()
     .map(n=>`
       <div class="chip ${color(n)}">${n}</div>
     `)
     .join("");
+
+  $(id).scrollLeft=position;
+
+  const recent=values.slice(-14);
+  const odd=recent.filter(n=>n%2===1).length;
+  const even=recent.filter(n=>n>0&&n%2===0).length;
+  const zeros=recent.filter(n=>n===0).length;
+
+  $(id+"-parity").textContent=odd>even
+    ?`Ímpar ${odd} · Par ${even}`
+    :`Par ${even} · Ímpar ${odd}`;
+
+  if(zeros){
+    $(id+"-parity").textContent+=` · 0:${zeros}`;
+  }
+
+  $(id+"-parity").title=
+    "Contagem dos últimos 14 números; zero neutro.";
+
+  const min=id==="low"?1:id==="high"?19:0;
+  const max=id==="low"?18:36;
+
+  const next=continuation(values.slice(-8),min,max);
+
+  $(id+"-next").textContent=
+    `Próx. ${next===null?"—":next}`;
 }
 
 function render(){
@@ -445,13 +508,41 @@ $("close").addEventListener("click",()=>root.remove());
 let syncing=false;
 
 for(const id of ["original","low","high"]){
-  $(id).addEventListener("scroll",()=>{
+  const track=$(id);
+  let drag=null;
+
+  track.addEventListener("pointerdown",e=>{
+    if(e.pointerType!=="mouse")return;
+
+    drag={
+      x:e.clientX,
+      left:track.scrollLeft
+    };
+
+    track.setPointerCapture(e.pointerId);
+  });
+
+  track.addEventListener("pointermove",e=>{
+    if(drag){
+      track.scrollLeft=drag.left+drag.x-e.clientX;
+    }
+  });
+
+  track.addEventListener("pointerup",()=>{
+    drag=null;
+  });
+
+  track.addEventListener("pointercancel",()=>{
+    drag=null;
+  });
+
+  track.addEventListener("scroll",()=>{
     if(syncing)return;
     syncing=true;
 
     for(const other of ["original","low","high"]){
       if(other!==id){
-        $(other).scrollLeft=$(id).scrollLeft;
+        $(other).scrollLeft=track.scrollLeft;
       }
     }
 
