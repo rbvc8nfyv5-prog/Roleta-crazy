@@ -66,11 +66,26 @@ function continuation(values,min=0,max=36){
     :null;
 }
 
-function project(values,low){
+function parityMode(values){
+  const recent=values.slice(-14).filter(n=>n!==0);
+  const odd=recent.filter(n=>n%2===1).length;
+  const even=recent.length-odd;
+
+  return {
+    mode:odd>even?1:even>odd?0:null,
+    odd,
+    even
+  };
+}
+
+function project(values,low,mode=parityMode(values).mode){
   const output=[];
   const min=low?1:19;
   const max=low?18:36;
-  const fits=n=>n>=min&&n<=max;
+
+  const fits=n=>
+    n>=min&&n<=max&&
+    (mode===null||n%2===mode);
 
   for(const n of values){
     const index=W.indexOf(n);
@@ -149,26 +164,18 @@ document.documentElement.appendChild(root);
 sh.innerHTML=`
 <style>
 :host{
-  all:initial;
-  position:fixed;
-  inset:0;
-  z-index:2147483647;
-  display:block;
-  background:#10101b;
-  color:#f5f5ff;
+  all:initial;position:fixed;inset:0;
+  z-index:2147483647;display:block;
+  background:#10101b;color:#f5f5ff;
   font:16px Arial,sans-serif;
 }
 *{box-sizing:border-box}
 button,textarea,select{font:inherit}
 button{
-  background:#28283b;
-  color:#fff;
-  border:1px solid #4b4b62;
-  border-radius:9px;
-  padding:8px 10px;
-  min-height:40px;
-  cursor:pointer;
-  touch-action:manipulation;
+  background:#28283b;color:#fff;
+  border:1px solid #4b4b62;border-radius:9px;
+  padding:8px 10px;min-height:40px;
+  cursor:pointer;touch-action:manipulation;
 }
 button:active{filter:brightness(1.4)}
 button:focus-visible,
@@ -177,130 +184,82 @@ textarea:focus-visible{
   outline:3px solid #71e7c0;
 }
 .app{
-  height:100%;
-  max-width:850px;
-  margin:auto;
-  display:flex;
-  flex-direction:column;
+  height:100%;max-width:850px;margin:auto;
+  display:flex;flex-direction:column;
 }
 header{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  padding:10px 12px;
+  display:flex;align-items:center;
+  justify-content:space-between;padding:10px 12px;
 }
 h1{font-size:20px;margin:0}
 .scroll{
-  flex:1;
-  min-height:0;
-  overflow:auto;
+  flex:1;min-height:0;overflow:auto;
   padding:0 12px 12px;
 }
 .tools{
-  display:flex;
-  gap:7px;
-  flex-wrap:wrap;
+  display:flex;gap:7px;flex-wrap:wrap;
   margin-bottom:8px;
 }
 details{margin-bottom:12px}
 summary{padding:10px 0;cursor:pointer}
 textarea{
-  width:100%;
-  min-height:85px;
-  padding:10px;
-  background:#191928;
-  color:#fff;
-  border:1px solid #4b4b62;
-  border-radius:9px;
+  width:100%;min-height:85px;padding:10px;
+  background:#191928;color:#fff;
+  border:1px solid #4b4b62;border-radius:9px;
 }
 select{
-  max-width:100%;
-  background:#28283b;
-  color:#fff;
-  border:1px solid #4b4b62;
-  border-radius:8px;
+  max-width:100%;background:#28283b;color:#fff;
+  border:1px solid #4b4b62;border-radius:8px;
   padding:9px;
 }
 .import-tools{
-  display:flex;
-  gap:7px;
-  flex-wrap:wrap;
-  margin-top:7px;
+  display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;
 }
 .box{
-  background:#191927;
-  border:1px solid #46465e;
-  border-radius:12px;
-  padding:11px;
-  margin-bottom:12px;
+  background:#191927;border:1px solid #46465e;
+  border-radius:12px;padding:11px;margin-bottom:12px;
 }
 .head{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:6px;
-  white-space:nowrap;
-  margin-bottom:9px;
+  display:flex;align-items:center;
+  justify-content:space-between;gap:6px;
+  white-space:nowrap;margin-bottom:9px;
 }
 .title{font-size:16px;color:#d4d4e5}
 .parity{font-size:14px;color:#bfc5d6}
 .next{font-size:15px;color:#9affc2}
 .track{
-  display:flex;
-  flex-wrap:nowrap;
-  gap:5px;
-  overflow-x:auto;
-  overflow-y:hidden;
-  padding-bottom:4px;
-  scrollbar-width:thin;
-  touch-action:pan-x;
-  cursor:grab;
-  user-select:none;
-  -webkit-user-select:none;
+  display:flex;flex-wrap:nowrap;gap:5px;
+  overflow-x:auto;overflow-y:hidden;
+  padding-bottom:4px;scrollbar-width:thin;
+  touch-action:pan-x;cursor:grab;
+  user-select:none;-webkit-user-select:none;
 }
 .track:active{cursor:grabbing}
 .chip{
-  flex:0 0 39px;
-  min-height:45px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  border:1px solid #52526c;
-  border-radius:8px;
-  font-size:23px;
-  font-weight:bold;
+  flex:0 0 39px;min-height:45px;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid #52526c;border-radius:8px;
+  font-size:23px;font-weight:bold;
 }
 .red{color:#ff7077}
 .black{color:#f6f6ff}
 .zero{color:#54dfa5}
 .keyboard{
-  background:#151522;
-  border-top:1px solid #36364c;
+  background:#151522;border-top:1px solid #36364c;
   padding:8px 12px max(8px,env(safe-area-inset-bottom));
 }
 .keys{
-  display:grid;
-  grid-template-columns:repeat(6,1fr);
-  gap:5px;
+  display:grid;grid-template-columns:repeat(6,1fr);gap:5px;
 }
 .key{
-  min-height:37px;
-  padding:5px;
-  font-size:20px;
-  font-weight:bold;
+  min-height:37px;padding:5px;font-size:20px;font-weight:bold;
 }
 .key.red{background:#40212b}
 .key.black{background:#282839}
 .key.zero{
-  grid-column:1/-1;
-  background:#174936;
-  color:#acffd7;
+  grid-column:1/-1;background:#174936;color:#acffd7;
 }
-#message{
-  color:#ffd18a;
-  font-size:14px;
-  margin:5px 0;
-}
+#message{color:#ffd18a;font-size:14px;margin:5px 0}
 #message:empty{display:none}
 @media(max-height:650px){
   .key{min-height:29px;font-size:17px}
@@ -324,7 +283,6 @@ select{
 
     <details>
       <summary>Importar histórico</summary>
-
       <textarea
         id="input"
         placeholder="Cole os números de 0 a 36"
@@ -339,11 +297,7 @@ select{
       </div>
     </details>
 
-    <div
-      id="message"
-      role="status"
-      aria-live="polite"
-    ></div>
+    <div id="message" role="status" aria-live="polite"></div>
 
     <div class="box">
       <div class="head">
@@ -397,13 +351,9 @@ function save(){
 function fill(id,values){
   const position=$(id).scrollLeft;
 
-  $(id).innerHTML=values
-    .slice()
-    .reverse()
-    .map(n=>`
-      <div class="chip ${color(n)}">${n}</div>
-    `)
-    .join("");
+  $(id).innerHTML=values.slice().reverse().map(n=>`
+    <div class="chip ${color(n)}">${n}</div>
+  `).join("");
 
   $(id).scrollLeft=position;
 
@@ -412,7 +362,7 @@ function fill(id,values){
   const even=recent.filter(n=>n>0&&n%2===0).length;
   const zeros=recent.filter(n=>n===0).length;
 
-  $(id+"-parity").textContent=odd>even
+  $(""+id+"-parity").textContent=odd>even
     ?`Ímpar ${odd} · Par ${even}`
     :`Par ${even} · Ímpar ${odd}`;
 
@@ -423,10 +373,32 @@ function fill(id,values){
   $(id+"-parity").title=
     "Contagem dos últimos 14 números; zero neutro.";
 
-  const min=id==="low"?1:id==="high"?19:0;
-  const max=id==="low"?18:36;
+  const selected=parityMode(history);
 
-  const next=continuation(values.slice(-8),min,max);
+  if(id!=="original"){
+    $(id+"-parity").textContent=selected.mode===null
+      ?"Empate"
+      :selected.mode===1?"Ímpares":"Pares";
+
+    $(id+"-parity").title=
+      `Últimos 14 originais: ${selected.odd} ímpares e `+
+      `${selected.even} pares; zero neutro.`;
+  }
+
+  let next=continuation(
+    values.slice(-8),
+    id==="low"?1:id==="high"?19:0,
+    id==="low"?18:36
+  );
+
+  if(
+    id!=="original"&&
+    next!==null&&
+    selected.mode!==null&&
+    next%2!==selected.mode
+  ){
+    next=null;
+  }
 
   $(id+"-next").textContent=
     `Próx. ${next===null?"—":next}`;
@@ -440,9 +412,7 @@ function render(){
 }
 
 $("keys").innerHTML=Array.from({length:37},(_,n)=>`
-  <button class="key ${color(n)}" data-n="${n}">
-    ${n}
-  </button>
+  <button class="key ${color(n)}" data-n="${n}">${n}</button>
 `).join("");
 
 $("keys").addEventListener("click",e=>{
