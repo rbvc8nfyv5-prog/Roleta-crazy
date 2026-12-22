@@ -91,9 +91,7 @@ function project(values,low,mode=parityMode(values).mode){
     const index=W.indexOf(n);
     const options=new Map();
 
-    if(fits(n)){
-      options.set(n,0);
-    }
+    if(fits(n))options.set(n,0);
 
     for(let radius=1;radius<=2;radius++){
       const neighbors=[
@@ -155,6 +153,16 @@ function project(values,low,mode=parityMode(values).mode){
   return output;
 }
 
+function lastFiveDifferent(values){
+  const unique=new Set();
+
+  for(let i=values.length-1;i>=0&&unique.size<5;i--){
+    unique.add(values[i]);
+  }
+
+  return [...unique].sort((a,b)=>a-b);
+}
+
 const root=document.createElement("div");
 root.id=ID;
 
@@ -173,8 +181,8 @@ sh.innerHTML=`
 button,textarea,select{font:inherit}
 button{
   background:#28283b;color:#fff;
-  border:1px solid #4b4b62;border-radius:9px;
-  padding:8px 10px;min-height:40px;
+  border:1px solid #4b4b62;border-radius:8px;
+  padding:6px 9px;min-height:36px;
   cursor:pointer;touch-action:manipulation;
 }
 button:active{filter:brightness(1.4)}
@@ -189,9 +197,9 @@ textarea:focus-visible{
 }
 header{
   display:flex;align-items:center;
-  justify-content:space-between;padding:10px 12px;
+  justify-content:space-between;padding:8px 10px;
 }
-h1{font-size:20px;margin:0}
+h1{font-size:18px;margin:0}
 .scroll{
   flex:1;min-height:0;overflow:auto;
   padding:0 12px 12px;
@@ -217,29 +225,40 @@ select{
 }
 .box{
   background:#191927;border:1px solid #46465e;
-  border-radius:12px;padding:11px;margin-bottom:12px;
+  border-radius:10px;padding:8px;margin-bottom:8px;
 }
 .head{
   display:flex;align-items:center;
-  justify-content:space-between;gap:6px;
-  white-space:nowrap;margin-bottom:9px;
+  justify-content:space-between;gap:5px;
+  white-space:nowrap;margin-bottom:6px;
 }
-.title{font-size:16px;color:#d4d4e5}
+.title{font-size:14px;color:#d4d4e5}
 .parity{font-size:14px;color:#bfc5d6}
-.next{font-size:15px;color:#9affc2}
+.next{font-size:14px;color:#9affc2}
 .track{
-  display:flex;flex-wrap:nowrap;gap:5px;
+  display:flex;flex-wrap:nowrap;gap:4px;
   overflow-x:auto;overflow-y:hidden;
-  padding-bottom:4px;scrollbar-width:thin;
+  padding-bottom:3px;scrollbar-width:thin;
   touch-action:pan-x;cursor:grab;
   user-select:none;-webkit-user-select:none;
 }
 .track:active{cursor:grabbing}
 .chip{
-  flex:0 0 39px;min-height:45px;
+  flex:0 0 31px;min-height:34px;
   display:flex;align-items:center;justify-content:center;
-  border:1px solid #52526c;border-radius:8px;
-  font-size:23px;font-weight:bold;
+  border:1px solid #52526c;border-radius:6px;
+  font-size:18px;font-weight:bold;
+}
+.recent-five{
+  display:flex;align-items:center;gap:8px;
+  margin-top:6px;padding-top:6px;
+  border-top:1px solid #333348;white-space:nowrap;
+}
+.five-label{font-size:14px;color:#aeb6c9}
+.five{display:flex;gap:4px;flex-wrap:nowrap}
+.five .chip{
+  min-width:30px;min-height:30px;
+  font-size:17px;border-color:#557b72;
 }
 .red{color:#ff7077}
 .black{color:#f6f6ff}
@@ -252,7 +271,8 @@ select{
   display:grid;grid-template-columns:repeat(6,1fr);gap:5px;
 }
 .key{
-  min-height:37px;padding:5px;font-size:20px;font-weight:bold;
+  min-height:34px;padding:4px;
+  font-size:18px;font-weight:bold;
 }
 .key.red{background:#40212b}
 .key.black{background:#282839}
@@ -263,9 +283,9 @@ select{
 #message:empty{display:none}
 @media(max-height:650px){
   .key{min-height:29px;font-size:17px}
-  header{padding:7px 12px}
-  .box{padding:8px;margin-bottom:8px}
-  .chip{min-height:38px}
+  header{padding:6px 10px}
+  .box{padding:7px;margin-bottom:7px}
+  .chip{min-height:31px}
 }
 </style>
 
@@ -306,6 +326,10 @@ select{
         <strong class="next" id="original-next"></strong>
       </div>
       <div class="track" id="original"></div>
+      <div class="recent-five">
+        <span class="five-label">5 únicos</span>
+        <div class="five" id="original-five"></div>
+      </div>
     </div>
 
     <div class="box">
@@ -315,6 +339,10 @@ select{
         <strong class="next" id="low-next"></strong>
       </div>
       <div class="track" id="low"></div>
+      <div class="recent-five">
+        <span class="five-label">5 únicos</span>
+        <div class="five" id="low-five"></div>
+      </div>
     </div>
 
     <div class="box">
@@ -324,6 +352,10 @@ select{
         <strong class="next" id="high-next"></strong>
       </div>
       <div class="track" id="high"></div>
+      <div class="recent-five">
+        <span class="five-label">5 únicos</span>
+        <div class="five" id="high-five"></div>
+      </div>
     </div>
   </div>
 
@@ -357,12 +389,16 @@ function fill(id,values){
 
   $(id).scrollLeft=position;
 
+  $(id+"-five").innerHTML=lastFiveDifferent(values).map(n=>`
+    <div class="chip ${color(n)}">${n}</div>
+  `).join("");
+
   const recent=values.slice(-14);
   const odd=recent.filter(n=>n%2===1).length;
   const even=recent.filter(n=>n>0&&n%2===0).length;
   const zeros=recent.filter(n=>n===0).length;
 
-  $(""+id+"-parity").textContent=odd>even
+  $(id+"-parity").textContent=odd>even
     ?`Ímpar ${odd} · Par ${even}`
     :`Par ${even} · Ímpar ${odd}`;
 
